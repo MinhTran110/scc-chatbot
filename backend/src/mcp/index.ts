@@ -1,1 +1,1 @@
-// MCP client adapters sẽ được đặt tại đây.
+export { KnowledgeMcpClient } from "./client.js";

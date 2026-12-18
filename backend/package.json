@@ -6,11 +6,13 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test"
+    "test": "node --test",
+    "test:mcp": "tsx --test tests/mcp-client.test.ts tests/orchestrator.test.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.7",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "openai": "^7.74.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.1",
