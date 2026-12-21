@@ -2,4 +2,7 @@
   {"id":"gq-001","question":"What does 503_CONGESTION mean?","required_terms":["503_CONGESTION"],"expected_sources":["docs/knowledge"]},
   {"id":"gq-002","question":"Explain the Neo4j GraphRAG architecture and provenance.","required_terms":["Neo4j","provenance"],"expected_sources":["docs/knowledge/GRAPHRAG_ARCHITECTURE.md"]},
   {"id":"gq-003","question":"How does the Knowledge MCP search return evidence?","required_terms":["evidence","search_knowledge"],"expected_sources":["docs/knowledge/MCP_INTEGRATION.md"]}
+ ,{"id":"gq-004","question":"Which error codes are candidates in the SCC source discovery?","required_terms":["408_REQUEST_TIMEOUT","429_TOO_MANY_REQUESTS","504_GATEWAY_TIMEOUT"],"expected_sources":["docs/knowledge/SCC_SOURCE_DISCOVERY.md"]}
+ ,{"id":"gq-005","question":"What must be verified before writing semantic relationships to Aura?","required_terms":["relationship","source chunk","collision"],"expected_sources":["docs/knowledge/SCC_PHASE2_VALIDATION_REPORT.md"]}
+ ,{"id":"gq-006","question":"What transport does the Neo4j runtime adapter use?","required_terms":["Query API","HTTPS","read-only"],"expected_sources":["docs/knowledge/NEO4J_RUNTIME_ADAPTER.md"]}
 ]

@@ -18,9 +18,15 @@ def evaluate(store_path: Path, golden_path: Path) -> dict:
         text = " ".join((item.get("excerpt", "") + " " + item.get("title", "")) for item in evidence).lower()
         terms = question["required_terms"]
         matched = [term for term in terms if term.lower() in text]
-        rows.append({"id": question["id"], "evidence_count": len(evidence), "provenance_count": len(result["provenance"]), "relevance": len(matched) / len(terms), "evidence_coverage": 1.0 if evidence else 0.0, "provenance_completeness": 1.0 if evidence and len(result["provenance"]) == len(evidence) else 0.0, "groundedness": len(matched) / len(terms) if evidence else 0.0})
+        reciprocal_rank = 0.0
+        for rank, item in enumerate(evidence, 1):
+            item_text = f'{item.get("excerpt", "")} {item.get("title", "")}'.lower()
+            if any(term.lower() in item_text for term in terms):
+                reciprocal_rank = 1.0 / rank
+                break
+        rows.append({"id": question["id"], "evidence_count": len(evidence), "provenance_count": len(result["provenance"]), "relevance": len(matched) / len(terms), "evidence_coverage": 1.0 if evidence else 0.0, "provenance_completeness": 1.0 if evidence and len(result["provenance"]) == len(evidence) else 0.0, "groundedness": len(matched) / len(terms) if evidence else 0.0, "reciprocal_rank": reciprocal_rank})
     average = lambda key: sum(row[key] for row in rows) / len(rows) if rows else 0.0
-    return {"questions": rows, "aggregate": {key: average(key) for key in ("relevance", "evidence_coverage", "provenance_completeness", "groundedness")}, "variant": "lexical_baseline"}
+    return {"questions": rows, "aggregate": {key: average(key) for key in ("relevance", "evidence_coverage", "provenance_completeness", "groundedness", "reciprocal_rank")}, "variant": "lexical_baseline", "evaluation_policy": "evaluation-only artifacts are excluded from operational retrieval"}
 
 
 if __name__ == "__main__":

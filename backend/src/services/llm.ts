@@ -63,3 +63,14 @@ export async function* streamAnswer(message: string, evidenceContext?: string, h
 export function isLlmConfigured(): boolean {
   return Boolean(appConfig.litellmApiKey);
 }
+
+export async function probeLlm(): Promise<{ configured: boolean; reachable: boolean; model: string; status?: number }> {
+  if (!appConfig.litellmApiKey) return { configured: false, reachable: false, model: appConfig.litellmModel };
+  try {
+    const response = await fetch(`${appConfig.litellmBaseUrl.replace(/\/$/, "")}/models`, {
+      headers: { Authorization: `Bearer ${appConfig.litellmApiKey}` },
+      signal: AbortSignal.timeout(Math.min(appConfig.llmTimeoutMs, 3000)),
+    });
+    return { configured: true, reachable: response.ok, model: appConfig.litellmModel, status: response.status };
+  } catch { return { configured: true, reachable: false, model: appConfig.litellmModel }; }
+}

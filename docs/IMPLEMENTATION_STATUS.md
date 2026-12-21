@@ -32,6 +32,8 @@
 | Aura read-only audit package | Complete (script) / live blocked | `neo4j_aura_audit.py` performs inventory, duplicate, lineage and bounded graph retrieval without writes; live execution remains blocked by current network path. |
 | E2E retrieval-first chat flow | Complete (deterministic) | Real HTTP Express app → real stdio Knowledge MCP → fixture knowledge store → evidence/provenance → injected deterministic answer generator passes; live LiteLLM provider remains environment-dependent. |
 | Live LiteLLM verification scripts | Complete (implementation) | `backend/scripts/verify-litellm.ts` checks model discovery/inference and `verify-live-e2e.ts` checks the running HTTP path without exposing secrets; live results depend on environment execution. |
+| LiteLLM readiness probe | Complete (implementation) | `/health/ready` now probes the OpenAI-compatible `/models` endpoint with a bounded timeout instead of checking only whether an API key exists. |
+| Evaluation artifact retrieval policy | Complete (baseline) | `golden_questions.json` and JSON evaluation-only artifacts are excluded from operational lexical retrieval; evaluation remains available through dedicated evaluator scripts. |
 | Frontend | Missing | No Next.js application; existing SCC frontend has not been audited. |
 | Authentication/RBAC | Missing | No identity or authorization integration found. |
 | Evaluation/operations | Missing | No golden set, integration tests, observability or deployment readiness evidence. |

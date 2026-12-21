@@ -12,5 +12,8 @@ Metrics:
 - `evidence_coverage`: whether at least one evidence item was returned.
 - `provenance_completeness`: whether each evidence item has a provenance record.
 - `groundedness`: heuristic term coverage conditional on returned evidence.
+- `reciprocal_rank`: reciprocal rank of the first returned evidence item containing a required term.
+
+The evaluator reports exact per-question rows so ranking changes can be compared without treating this heuristic as a semantic faithfulness score.
 
 This is an initial retrieval baseline, not a semantic faithfulness evaluator. Graph and hybrid variants should be measured against the same questions after graph traversal and vector retrieval are enabled.

@@ -99,6 +99,22 @@ FRONTEND_PORT=5173 BACKEND_URL=http://127.0.0.1:8010 \
 
 Mở `http://127.0.0.1:5173/`.
 
+### Chạy bằng Docker Compose ổn định
+
+`docker-compose.chatbot.yml` tách riêng chatbot khỏi security agent. Nó bind backend ở `127.0.0.1:8010` và frontend ở `127.0.0.1:5173`; port `8000` không bị đụng tới. LiteLLM vẫn là dependency bên ngoài ở port `4000`.
+
+```bash
+export LITELLM_API_KEY='<gateway-key>'
+docker compose -f docker-compose.chatbot.yml up -d
+docker compose -f docker-compose.chatbot.yml ps
+```
+
+Không ghi key vào file được commit. Dừng stack bằng:
+
+```bash
+docker compose -f docker-compose.chatbot.yml down
+```
+
 Frontend proxy:
 
 ```text
