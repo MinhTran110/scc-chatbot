@@ -1,5 +1,5 @@
 export const appConfig = {
-  port: Number(process.env.BACKEND_PORT ?? 8000),
+  port: Number(process.env.BACKEND_PORT ?? 8010),
 
   knowledgeMcpUrl:
     process.env.KNOWLEDGE_MCP_URL ?? "http://localhost:8101",
