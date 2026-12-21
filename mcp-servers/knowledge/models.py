@@ -14,6 +14,11 @@ class SourceDocument:
     version: str | None = None
     access_scope: str = "default"
     metadata: dict[str, Any] = field(default_factory=dict)
+    source_commit: str | None = None
+    manifest_sha256: str | None = None
+    authority: str = "unknown"
+    status: str = "unknown"
+    corpus_namespace: str = "chatbot-development"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -28,6 +33,11 @@ class DocumentChunk:
     text: str
     content_hash: str
     metadata: dict[str, Any] = field(default_factory=dict)
+    source_commit: str | None = None
+    manifest_sha256: str | None = None
+    authority: str = "unknown"
+    status: str = "unknown"
+    corpus_namespace: str = "chatbot-development"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -39,6 +49,7 @@ class Entity:
     entity_type: str
     canonical_name: str
     aliases: tuple[str, ...] = ()
+    source_chunk_ids: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

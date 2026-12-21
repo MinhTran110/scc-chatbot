@@ -1,0 +1,54 @@
+{
+  "status": "VALIDATION_COMPLETE_POPULATION_BLOCKED",
+  "namespace": "scc-operational-pilot",
+  "neo4j_writes": false,
+  "entity_review": {
+    "verified": [
+      {"entity_id":"error:408_REQUEST_TIMEOUT","reason":"explicit canonical technical code in SQL failure mapping","source_chunk_ids":["1b919701407350b20e900b8e:16"]},
+      {"entity_id":"error:429_TOO_MANY_REQUESTS","reason":"explicit canonical technical code in SQL failure mapping","source_chunk_ids":["1b919701407350b20e900b8e:16"]},
+      {"entity_id":"error:500_SERVER_ERROR","reason":"explicit canonical technical code in SQL failure mapping","source_chunk_ids":["1b919701407350b20e900b8e:15"]},
+      {"entity_id":"error:503_CONGESTION","reason":"explicit canonical technical code in SQL failure mapping","source_chunk_ids":["1b919701407350b20e900b8e:15"]},
+      {"entity_id":"error:504_GATEWAY_TIMEOUT","reason":"explicit canonical technical code in SQL failure mapping","source_chunk_ids":["1b919701407350b20e900b8e:16"]}
+    ],
+    "rejected": [
+      {"entity_id":"error:CARRIER_ERROR","reason":"likely prose/false positive; no canonical SQL result code evidence"}
+    ],
+    "pending": [
+      {"entity_id":"carrier:VIETTEL","reason":"appears as SQL default/field context, not an approved carrier catalog record"}
+    ]
+  },
+  "relationship_review": {
+    "verified": [],
+    "rejected": [],
+    "pending": [],
+    "direct_evidence_found": false,
+    "reason": "No explicit subject-predicate-object relationship sentence/assertion was found in the 10 pilot documents."
+  },
+  "provenance_validation": {
+    "source_chunk_ids_present": true,
+    "source_commit_present": true,
+    "manifest_sha256_present": true,
+    "namespace_isolated": true,
+    "content_hash_present": true
+  },
+  "aura_collision_preflight": {
+    "transport": "query_api",
+    "existing_knowledge_entity_ids": [],
+    "existing_document_ids": [],
+    "existing_chunk_ids": [],
+    "existing_assertion_ids": [],
+    "collision_count": 0,
+    "writes_performed": false
+  },
+  "population_eligible": {
+    "entities": [
+      "error:408_REQUEST_TIMEOUT",
+      "error:429_TOO_MANY_REQUESTS",
+      "error:500_SERVER_ERROR",
+      "error:503_CONGESTION",
+      "error:504_GATEWAY_TIMEOUT"
+    ],
+    "relationships": [],
+    "documents_or_chunks": "not approved for Aura population in this Phase 2 gate"
+  }
+}

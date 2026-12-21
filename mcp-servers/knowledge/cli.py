@@ -23,8 +23,24 @@ def main() -> None:
     store = JsonKnowledgeStore(args.store)
     if args.command == "ingest":
         for document, chunks in ingest_directory(args.source, config.chunk_size, config.chunk_overlap):
-            entities = [entity for chunk in chunks for entity in extract_entities(chunk)]
-            relationships = [relationship for chunk in chunks for relationship in extract_supported_relationships(chunk, extract_entities(chunk))]
+            entities_by_id = {}
+            relationships_by_id = {}
+            for chunk in chunks:
+                chunk_entities = extract_entities(chunk)
+                for entity in chunk_entities:
+                    current = entities_by_id.get(entity.entity_id)
+                    if current:
+                        entities_by_id[entity.entity_id] = type(entity)(
+                            entity.entity_id, entity.entity_type, entity.canonical_name,
+                            tuple(dict.fromkeys((*current.aliases, *entity.aliases))),
+                            tuple(dict.fromkeys((*current.source_chunk_ids, *entity.source_chunk_ids))),
+                        )
+                    else:
+                        entities_by_id[entity.entity_id] = entity
+                for relationship in extract_supported_relationships(chunk, chunk_entities):
+                    relationships_by_id[relationship.relationship_id] = relationship
+            entities = list(entities_by_id.values())
+            relationships = list(relationships_by_id.values())
             store.upsert(document, chunks, entities, relationships)
         print(f"ingested documents={len(store.documents)} chunks={len(store.chunks)} entities={len(store.entities)}")
     else:

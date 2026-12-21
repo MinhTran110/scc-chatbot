@@ -1,0 +1,85 @@
+{
+  "status": "INGESTED_PHASE_1_DOCUMENT_CHUNK_PILOT",
+  "ingestion_run_id": "pilot-ingest-1cacc662c842409eba944c734521b76a",
+  "namespace": "scc-operational-pilot",
+  "store": ".data/scc-operational-pilot/knowledge.json",
+  "neo4j_writes": false,
+  "documents": [
+    {
+      "path": "README.md",
+      "document_id": "b335630551682c19a781afeb",
+      "chunks": 12,
+      "entities": 0,
+      "relationships": 0
+    },
+    {
+      "path": "timeseries.sql",
+      "document_id": "1b919701407350b20e900b8e",
+      "chunks": 22,
+      "entities": 6,
+      "relationships": 0
+    },
+    {
+      "path": "docs/CANONICAL_ROADMAP.md",
+      "document_id": "8cf8fc20f279fb6808afeeda",
+      "chunks": 7,
+      "entities": 0,
+      "relationships": 0
+    },
+    {
+      "path": "docs/P1_1_IMPLEMENTATION_REPORT.md",
+      "document_id": "83b5378b9682144a144345ed",
+      "chunks": 4,
+      "entities": 0,
+      "relationships": 0
+    },
+    {
+      "path": "docs/P1_3_METRICS_SPEC.md",
+      "document_id": "f9b14256e4cd31ecc3f96911",
+      "chunks": 6,
+      "entities": 0,
+      "relationships": 0
+    },
+    {
+      "path": "docs/P1_4_DETECTION_SPEC.md",
+      "document_id": "c63bdb7a8dcd42f809d7e9f5",
+      "chunks": 6,
+      "entities": 0,
+      "relationships": 0
+    },
+    {
+      "path": "docs/DDE2_RECONCILIATION_REPORT.md",
+      "document_id": "d04d4c6954d959beadb7ad35",
+      "chunks": 2,
+      "entities": 0,
+      "relationships": 0
+    },
+    {
+      "path": "docs/DDE3_EVENT_TIME_CLOSURE.md",
+      "document_id": "ebf9596b0b59c48b009cc4a1",
+      "chunks": 2,
+      "entities": 1,
+      "relationships": 0
+    },
+    {
+      "path": "docs/P1_8_DATA_TIME_SEMANTICS_AUDIT.md",
+      "document_id": "ee6e33acb64730ee1e135324",
+      "chunks": 3,
+      "entities": 0,
+      "relationships": 0
+    },
+    {
+      "path": "docs/P1_7_CLOSURE_DECISION.md",
+      "document_id": "d3b339c8c999c717b5f4616d",
+      "chunks": 5,
+      "entities": 0,
+      "relationships": 0
+    }
+  ],
+  "totals": {
+    "documents": 10,
+    "chunks": 69,
+    "entities": 7,
+    "relationships": 0
+  }
+}

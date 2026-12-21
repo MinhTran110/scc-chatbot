@@ -12,14 +12,24 @@ ENTITY_PATTERNS = {
 }
 
 
+def normalize_entity_name(entity_type: str, value: str) -> str:
+    value = " ".join(value.strip().split())
+    if entity_type in {"Error", "Carrier"}:
+        return value.upper()
+    return value.lower()
+
+
 def extract_entities(chunk: DocumentChunk) -> list[Entity]:
     found: dict[tuple[str, str], Entity] = {}
     for entity_type, pattern in ENTITY_PATTERNS.items():
         for match in pattern.finditer(chunk.text):
             name = match.group(0).strip()
-            canonical = name.upper() if entity_type != "Service" else name.lower()
+            canonical = normalize_entity_name(entity_type, name)
             entity_id = f"{entity_type.lower()}:{canonical}"
-            found[(entity_type, canonical)] = Entity(entity_id, entity_type, canonical, (name,))
+            previous = found.get((entity_type, canonical))
+            source_ids = tuple(dict.fromkeys((*(previous.source_chunk_ids if previous else ()), chunk.chunk_id)))
+            aliases = tuple(dict.fromkeys((*(previous.aliases if previous else ()), name)))
+            found[(entity_type, canonical)] = Entity(entity_id, entity_type, canonical, aliases, source_ids)
     return list(found.values())
 
 

@@ -13,7 +13,7 @@ Express /api/chat
   -> LiteLLM grounded answer
 ```
 
-The backend client starts the Python MCP process lazily, uses a bounded request timeout, rejects non-allowlisted tools, and reports child-process errors. The orchestrator currently calls `search_knowledge` first and passes only the returned evidence context to the LLM. It returns evidence, provenance and limitations alongside the answer.
+The backend client starts the Python MCP process lazily, uses a bounded request timeout, rejects non-allowlisted tools, and reports child-process errors. The orchestrator calls `search_knowledge` first, then performs bounded `get_entity_details` lookups only for explicit canonical error/carrier IDs in the question. Lexical and graph evidence are merged before the LLM call and returned with provenance and limitations.
 
 The retrieval-first orchestrator accepts an injected answer generator, allowing its MCP/evidence behavior to be tested without LiteLLM credentials or a provider call.
 

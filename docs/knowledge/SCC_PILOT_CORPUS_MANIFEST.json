@@ -1,0 +1,129 @@
+{
+  "manifest_version": "1.0",
+  "status": "APPROVED_PHASE_1_DOCUMENT_CHUNK_PILOT",
+  "corpus_namespace": "scc-operational-pilot",
+  "excluded_namespaces": ["chatbot-development"],
+  "owner_approval": {"status": "APPROVED", "approved_by": "user-approved-via-chat", "approved_at": "2026-12-18", "approval_reference": "chat-approval-document-chunk-pilot", "notes": "Approved for Phase 1 document/chunk pilot only. Semantic graph population requires a separate review gate."},
+  "source_repository": "/home/admin/scc-outbound-timeseries/scc-anomaly-detection-git",
+  "source_commit": "2125b1c8f849354eb43136685ae554e11c93fba6",
+  "source_commit_short": "2125b1c",
+  "ingestion_authorized": true,
+  "neo4j_population_authorized": false,
+  "documents": [
+    {
+      "path": "README.md",
+      "title": "SCC Outbound Time-Series Pipeline & Real-Time Anomaly Detection",
+      "domain": ["architecture", "operations", "metrics", "runbook"],
+      "status": "candidate_canonical_overview",
+      "authority": "high_for_system_overview; verify_runtime_claims",
+      "sha256": "97f4e7d511444a63ec1863b4a6778afbf275596b5711e6d638d733ab0d9d7352",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Contains workflow, components, severity matrix and operator actions; implementation claims require reconciliation with SQL/runtime evidence."
+    },
+    {
+      "path": "timeseries.sql",
+      "title": "SCC Outbound Time-Series Aggregation & Relational Telecom Database",
+      "domain": ["database_schema", "metrics", "aggregation", "error_mapping"],
+      "status": "candidate_authoritative_technical_source",
+      "authority": "high_for_declared_sql_behavior",
+      "sha256": "b4985d1b22c1562c0830ba2d3e417a6bf64d990cd6d201fbf4822f1536126101",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Defines tables, keys, canonical result sets, 15-minute bucketing and zero-fill behavior; does not by itself prove applied runtime state."
+    },
+    {
+      "path": "docs/CANONICAL_ROADMAP.md",
+      "title": "SCC Canonical Roadmap — Scope Audit",
+      "domain": ["governance", "architecture", "source_boundaries"],
+      "status": "candidate_canonical_roadmap",
+      "authority": "high_for_scope_and_promotion_boundaries",
+      "sha256": "75b76357435d79bd6bf2178fcc3d54d3ea98dd0c0fff79ef8a553b32ac3a2e2e",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Preserves SQL as official baseline and Bytewax/HST/ADWIN shadow or deferred boundaries."
+    },
+    {
+      "path": "docs/P1_1_IMPLEMENTATION_REPORT.md",
+      "title": "P1.1 Canonical Metrics Implementation Report",
+      "domain": ["metrics", "data_contracts", "implementation"],
+      "status": "implementation_report",
+      "authority": "high_with_scope_metadata",
+      "sha256": "125910ec657d7fa5919344cd93c29817cad1323a5ec39c8ce7738fb7815ac917",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Use for implementation evidence; reconcile against schema/runtime."
+    },
+    {
+      "path": "docs/P1_3_METRICS_SPEC.md",
+      "title": "P1.3 Campaign Metrics Specification",
+      "domain": ["metrics", "campaign", "carrier", "error"],
+      "status": "contract_specification",
+      "authority": "medium_high_contract_not_runtime_proof",
+      "sha256": "9b9c4b3f091d2fb142c3413838217f736a6cb4e3cc764d1191bd33adc425f2d8",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Must be labelled specification/contract; campaign runtime coverage has known limitations."
+    },
+    {
+      "path": "docs/P1_4_DETECTION_SPEC.md",
+      "title": "P1.4 Entity-level Detection Specification",
+      "domain": ["detection", "carrier", "error", "shadow"],
+      "status": "shadow_and_approval_gated_specification",
+      "authority": "medium_shadow_only_until_promotion",
+      "sha256": "5a068358c0c43d82e3e25877cc3c09b5a24fa74119c52cf760d29d1eff8c0e98",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Carrier/error relationships require denominator, coverage and approval; do not present candidates as confirmed incidents."
+    },
+    {
+      "path": "docs/DDE2_RECONCILIATION_REPORT.md",
+      "title": "DDE-2 Global / Carrier / Error Reconciliation",
+      "domain": ["metrics", "reconciliation", "carrier", "error"],
+      "status": "closed_for_declared_fixture_scope",
+      "authority": "high_bounded_scope",
+      "sha256": "d3a3dd9d8b6f986fc9d88175940ac6f5790d449a839bb37e97ec049d9a6d0201",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Scope is bounded; campaign runtime is deferred. Preserve fixture/runtime scope in metadata."
+    },
+    {
+      "path": "docs/DDE3_EVENT_TIME_CLOSURE.md",
+      "title": "DDE-3 Event-Time Windows, Watermarks and Late Events",
+      "domain": ["event_time", "streaming", "watermarks", "late_events"],
+      "status": "closed_for_deterministic_fixture_scope",
+      "authority": "high_bounded_scope",
+      "sha256": "fd5586ddf4efabe11b4bbf5eabd5f0e9d9c1a75b051462660ce63faccd70bd3d",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Preserve fixture and scope limitations."
+    },
+    {
+      "path": "docs/P1_8_DATA_TIME_SEMANTICS_AUDIT.md",
+      "title": "P1.8 Data Time Semantics Audit",
+      "domain": ["event_time", "processing_time", "ingestion_time"],
+      "status": "audit_report",
+      "authority": "high_for_time_semantics_with_scope",
+      "sha256": "0b9bb08d2bc7d1597a658e1377387516bb188dadc621517ca87f48934d861b2e",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Clarifies start_time/event time and processing/ingestion distinctions; preserve audit status."
+    },
+    {
+      "path": "docs/P1_7_CLOSURE_DECISION.md",
+      "title": "P1.7 Bytewax Shadow Validation Closure Decision",
+      "domain": ["bytewax", "shadow", "reconciliation", "source_of_truth"],
+      "status": "closed_with_limitations_shadow_only",
+      "authority": "high_for_promotion_boundary",
+      "sha256": "1b6ff7e6fa8e4c21a44f5fd0ea324a532cd1b1ebac47c2271dca73afbd2daee5",
+      "access_scope": "scc_operational_knowledge",
+      "notes": "Explicitly states SQL remains official historical baseline and Bytewax is not promoted."
+    }
+  ],
+  "excluded_categories": [
+    "p1_*_evidence generated run artifacts",
+    "p1_6_evidence, p1_7_evidence, p1_8_evidence run directories",
+    "frontend/dist and node_modules",
+    "__pycache__ and compiled artifacts",
+    "CSV/mock fixtures and model binaries",
+    "offline/shadow documents unless status metadata is preserved"
+  ],
+  "review_questions": [
+    "Are these 10 sources approved for SCC operational knowledge access?",
+    "Who owns each document and its update/retention policy?",
+    "Which documents supersede earlier phase reports?",
+    "Which entity and relationship types may be promoted to Neo4j Aura?",
+    "Are source paths accessible to the ingestion runtime without copying secrets or generated artifacts?"
+  ]
+}

@@ -15,6 +15,33 @@ function extractToolResult(response: McpResponse): Record<string, any> {
   return structured;
 }
 
+function candidateEntityIds(message: string): string[] {
+  const ids = new Set<string>();
+  for (const match of message.matchAll(/\b(?:[45]\d\d(?:_[A-Z]+)+|[A-Z][A-Z0-9]+_ERROR)\b/g)) {
+    ids.add(`error:${match[0]}`);
+  }
+  for (const match of message.matchAll(/\b(?:VIETTEL|VNPT|MOBIFONE|FPT)\b/gi)) {
+    ids.add(`carrier:${match[0].toUpperCase()}`);
+  }
+  for (const match of message.matchAll(/\b(?:error|carrier):[A-Za-z0-9_.-]+/gi)) {
+    ids.add(match[0].toLowerCase().replace(/^error:(.*)$/, (_, value) => `error:${value.toUpperCase()}`));
+  }
+  return [...ids].slice(0, 3);
+}
+
+function graphEvidence(result: Record<string, any>, entityId: string): Evidence[] {
+  const data = result.data ?? {};
+  const entity = data.entity;
+  if (!entity) return [];
+  return [{
+    source: "neo4j_aura",
+    retrieval: "graph",
+    entity_id: entityId,
+    entity,
+    document_ids: result.evidence?.[0]?.document_ids ?? [],
+  }];
+}
+
 export function createRetrievalFirstOrchestrator(client: KnowledgeMcpClient, answerGenerator = generateAnswer): RetrievalFirstOrchestrator {
   return {
     async answer(message: string): Promise<GroundedAnswer> {
@@ -23,11 +50,34 @@ export function createRetrievalFirstOrchestrator(client: KnowledgeMcpClient, ans
       const evidence = Array.isArray(result.evidence) ? result.evidence : [];
       const provenance = Array.isArray(result.provenance) ? result.provenance : [];
       const limitations = Array.isArray(result.limitations) ? result.limitations : [];
-      const context = evidence.length
-        ? evidence.map((item: any, index: number) => `[Evidence ${index + 1}] ${item.title ?? ""}\n${item.excerpt ?? ""}\nSource: ${item.source_uri ?? item.chunk_id ?? "unknown"}`).join("\n\n")
+      const graphEvidenceItems: Evidence[] = [];
+      const graphProvenance: Evidence[] = [];
+      for (const entityId of candidateEntityIds(message)) {
+        try {
+          const graphResult = extractToolResult(await client.callTool("get_entity_details", { entity_id: entityId }));
+          graphEvidenceItems.push(...graphEvidence(graphResult, entityId));
+          if (Array.isArray(graphResult.provenance)) graphProvenance.push(...graphResult.provenance);
+          const relationshipResult = extractToolResult(await client.callTool("get_entity_relationships", { entity_id: entityId, limit: 20 }));
+          if (Array.isArray(relationshipResult.data?.relationships) && relationshipResult.data.relationships.length) {
+            graphEvidenceItems.push({ source: "neo4j_aura", retrieval: "graph_relationships", entity_id: entityId, relationships: relationshipResult.data.relationships });
+            if (Array.isArray(relationshipResult.provenance)) graphProvenance.push(...relationshipResult.provenance);
+          }
+          const subgraphResult = extractToolResult(await client.callTool("get_subgraph", { entity_id: entityId, max_hops: 2, limit: 20 }));
+          if (Array.isArray(subgraphResult.data?.paths) && subgraphResult.data.paths.length) {
+            graphEvidenceItems.push({ source: "neo4j_aura", retrieval: "graph_subgraph", entity_id: entityId, paths: subgraphResult.data.paths });
+            if (Array.isArray(subgraphResult.provenance)) graphProvenance.push(...subgraphResult.provenance);
+          }
+        } catch (error) {
+          limitations.push(`graph_lookup_unavailable:${entityId}`);
+        }
+      }
+      const allEvidence = [...evidence, ...graphEvidenceItems];
+      const allProvenance = [...provenance, ...graphProvenance];
+      const context = allEvidence.length
+        ? allEvidence.map((item: any, index: number) => `[Evidence ${index + 1}] ${item.title ?? item.entity_id ?? ""}\n${item.excerpt ?? JSON.stringify(item.entity ?? item)}\nSource: ${item.source_uri ?? item.chunk_id ?? item.source ?? "unknown"}`).join("\n\n")
         : "No approved knowledge evidence was found.";
       const answer = await answerGenerator(message, context);
-      return { answer, evidence, provenance, limitations };
+      return { answer, evidence: allEvidence, provenance: allProvenance, limitations };
     },
   };
 }

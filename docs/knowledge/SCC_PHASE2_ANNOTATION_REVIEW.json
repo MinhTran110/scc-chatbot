@@ -1,0 +1,28 @@
+{
+  "status": "ANNOTATION_REVIEW_REQUIRED",
+  "namespace": "scc-operational-pilot",
+  "phase": "semantic-graph",
+  "neo4j_writes": false,
+  "entities": [
+    {"entity_id":"carrier:VIETTEL","entity_type":"Carrier","verification_status":"extracted_unverified","source_chunk_ids":["1b919701407350b20e900b8e:9"],"review":"valid_candidate; source is SQL default/field context, not proof of an operational carrier catalog"},
+    {"entity_id":"error:408_REQUEST_TIMEOUT","entity_type":"Error","verification_status":"extracted_unverified","source_chunk_ids":["1b919701407350b20e900b8e:16"],"review":"valid technical error code candidate"},
+    {"entity_id":"error:429_TOO_MANY_REQUESTS","entity_type":"Error","verification_status":"extracted_unverified","source_chunk_ids":["1b919701407350b20e900b8e:16"],"review":"valid technical error code candidate"},
+    {"entity_id":"error:500_SERVER_ERROR","entity_type":"Error","verification_status":"extracted_unverified","source_chunk_ids":["1b919701407350b20e900b8e:15"],"review":"valid technical error code candidate"},
+    {"entity_id":"error:503_CONGESTION","entity_type":"Error","verification_status":"extracted_unverified","source_chunk_ids":["1b919701407350b20e900b8e:15"],"review":"valid technical error code candidate; operational meaning requires catalog/owner confirmation"},
+    {"entity_id":"error:504_GATEWAY_TIMEOUT","entity_type":"Error","verification_status":"extracted_unverified","source_chunk_ids":["1b919701407350b20e900b8e:16"],"review":"valid technical error code candidate"},
+    {"entity_id":"error:CARRIER_ERROR","entity_type":"Error","verification_status":"extracted_unverified","source_chunk_ids":["ebf9596b0b59c48b009cc4a1:0"],"review":"possible false positive from prose; requires manual confirmation before graph insertion"}
+  ],
+  "relationship_assertions": [],
+  "blocked_reasons": [
+    "No explicit relationship assertions were extracted.",
+    "No owner-approved error catalog or carrier catalog is present in the pilot corpus.",
+    "Neo4j Aura existing graph must remain unchanged until entity collisions and namespace strategy are reviewed."
+  ],
+  "next_review_actions": [
+    "Confirm the six SQL error codes against the approved SCC error catalog.",
+    "Reject or manually verify error:CARRIER_ERROR.",
+    "Confirm whether carrier:VIETTEL is a canonical carrier entity or only a SQL default/example.",
+    "Annotate only explicitly evidenced relationships with source chunk IDs.",
+    "Run Aura collision preflight before any controlled population."
+  ]
+}

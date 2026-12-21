@@ -7,7 +7,9 @@
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test",
-    "test:mcp": "tsx --test tests/mcp-client.test.ts tests/orchestrator.test.ts"
+    "test:mcp": "tsx --test tests/mcp-client.test.ts tests/orchestrator.test.ts tests/e2e.test.ts",
+    "verify:litellm": "tsx scripts/verify-litellm.ts",
+    "verify:e2e": "tsx scripts/verify-live-e2e.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.7",

@@ -1,0 +1,235 @@
+{
+  "status": "DRY_RUN_ONLY",
+  "manifest": "docs/knowledge/SCC_PILOT_CORPUS_MANIFEST.json",
+  "source_repository": "/home/admin/scc-outbound-timeseries/scc-anomaly-detection-git",
+  "source_commit": "2125b1c8f849354eb43136685ae554e11c93fba6",
+  "writes_performed": false,
+  "totals": {
+    "documents": 10,
+    "chunks": 69,
+    "entities": 7,
+    "relationship_assertions": 0
+  },
+  "hash_mismatches": [],
+  "entity_registry": [
+    {
+      "entity_id": "carrier:VIETTEL",
+      "entity_type": "Carrier",
+      "canonical_name": "VIETTEL",
+      "aliases": [
+        "VIETTEL"
+      ],
+      "source_chunk_ids": [
+        "1b919701407350b20e900b8e:9"
+      ]
+    },
+    {
+      "entity_id": "error:408_REQUEST_TIMEOUT",
+      "entity_type": "Error",
+      "canonical_name": "408_REQUEST_TIMEOUT",
+      "aliases": [
+        "408_REQUEST_TIMEOUT"
+      ],
+      "source_chunk_ids": [
+        "1b919701407350b20e900b8e:16"
+      ]
+    },
+    {
+      "entity_id": "error:429_TOO_MANY_REQUESTS",
+      "entity_type": "Error",
+      "canonical_name": "429_TOO_MANY_REQUESTS",
+      "aliases": [
+        "429_TOO_MANY_REQUESTS"
+      ],
+      "source_chunk_ids": [
+        "1b919701407350b20e900b8e:16"
+      ]
+    },
+    {
+      "entity_id": "error:500_SERVER_ERROR",
+      "entity_type": "Error",
+      "canonical_name": "500_SERVER_ERROR",
+      "aliases": [
+        "500_SERVER_ERROR"
+      ],
+      "source_chunk_ids": [
+        "1b919701407350b20e900b8e:15"
+      ]
+    },
+    {
+      "entity_id": "error:503_CONGESTION",
+      "entity_type": "Error",
+      "canonical_name": "503_CONGESTION",
+      "aliases": [
+        "503_CONGESTION"
+      ],
+      "source_chunk_ids": [
+        "1b919701407350b20e900b8e:15"
+      ]
+    },
+    {
+      "entity_id": "error:504_GATEWAY_TIMEOUT",
+      "entity_type": "Error",
+      "canonical_name": "504_GATEWAY_TIMEOUT",
+      "aliases": [
+        "504_GATEWAY_TIMEOUT"
+      ],
+      "source_chunk_ids": [
+        "1b919701407350b20e900b8e:16"
+      ]
+    },
+    {
+      "entity_id": "error:CARRIER_ERROR",
+      "entity_type": "Error",
+      "canonical_name": "CARRIER_ERROR",
+      "aliases": [
+        "CARRIER_ERROR"
+      ],
+      "source_chunk_ids": [
+        "ebf9596b0b59c48b009cc4a1:0"
+      ]
+    }
+  ],
+  "relationship_assertions": [],
+  "documents": [
+    {
+      "path": "README.md",
+      "title": "SCC Outbound Time-Series Pipeline & Real-Time Anomaly Detection",
+      "source_status": "candidate_canonical_overview",
+      "manifest_sha256": "97f4e7d511444a63ec1863b4a6778afbf275596b5711e6d638d733ab0d9d7352",
+      "actual_sha256": "97f4e7d511444a63ec1863b4a6778afbf275596b5711e6d638d733ab0d9d7352",
+      "hash_match": true,
+      "document_id": "b335630551682c19a781afeb",
+      "content_hash": "2acab849877e82e8400649ccdd5b22d5630e13d3efe9f6a36b66446c9fc76ade",
+      "chunks": 12,
+      "entities": [],
+      "relationship_assertions": []
+    },
+    {
+      "path": "timeseries.sql",
+      "title": "SCC Outbound Time-Series Aggregation & Relational Telecom Database",
+      "source_status": "candidate_authoritative_technical_source",
+      "manifest_sha256": "b4985d1b22c1562c0830ba2d3e417a6bf64d990cd6d201fbf4822f1536126101",
+      "actual_sha256": "b4985d1b22c1562c0830ba2d3e417a6bf64d990cd6d201fbf4822f1536126101",
+      "hash_match": true,
+      "document_id": "1b919701407350b20e900b8e",
+      "content_hash": "23ccdc51d41623635344530b8f35822eb125e1ac5691d2f3ffd1a1d23401a610",
+      "chunks": 22,
+      "entities": [
+        "carrier:VIETTEL",
+        "error:408_REQUEST_TIMEOUT",
+        "error:429_TOO_MANY_REQUESTS",
+        "error:500_SERVER_ERROR",
+        "error:503_CONGESTION",
+        "error:504_GATEWAY_TIMEOUT"
+      ],
+      "relationship_assertions": []
+    },
+    {
+      "path": "docs/CANONICAL_ROADMAP.md",
+      "title": "SCC Canonical Roadmap — Scope Audit",
+      "source_status": "candidate_canonical_roadmap",
+      "manifest_sha256": "75b76357435d79bd6bf2178fcc3d54d3ea98dd0c0fff79ef8a553b32ac3a2e2e",
+      "actual_sha256": "75b76357435d79bd6bf2178fcc3d54d3ea98dd0c0fff79ef8a553b32ac3a2e2e",
+      "hash_match": true,
+      "document_id": "8cf8fc20f279fb6808afeeda",
+      "content_hash": "831abf44e573ec669f0b3b397ff4a2c4cca03447dd61f7b4f64131747974a90b",
+      "chunks": 7,
+      "entities": [],
+      "relationship_assertions": []
+    },
+    {
+      "path": "docs/P1_1_IMPLEMENTATION_REPORT.md",
+      "title": "P1.1 Canonical Metrics Implementation Report",
+      "source_status": "implementation_report",
+      "manifest_sha256": "125910ec657d7fa5919344cd93c29817cad1323a5ec39c8ce7738fb7815ac917",
+      "actual_sha256": "125910ec657d7fa5919344cd93c29817cad1323a5ec39c8ce7738fb7815ac917",
+      "hash_match": true,
+      "document_id": "83b5378b9682144a144345ed",
+      "content_hash": "df469bfabecdafd42577ffc8eecbff9012c739d6dde50adb5b98f1943a7b6730",
+      "chunks": 4,
+      "entities": [],
+      "relationship_assertions": []
+    },
+    {
+      "path": "docs/P1_3_METRICS_SPEC.md",
+      "title": "P1.3 Campaign Metrics Specification",
+      "source_status": "contract_specification",
+      "manifest_sha256": "9b9c4b3f091d2fb142c3413838217f736a6cb4e3cc764d1191bd33adc425f2d8",
+      "actual_sha256": "9b9c4b3f091d2fb142c3413838217f736a6cb4e3cc764d1191bd33adc425f2d8",
+      "hash_match": true,
+      "document_id": "f9b14256e4cd31ecc3f96911",
+      "content_hash": "0ce2dc07674df95f752d2e897bdc959098994981740e7cd4f88347b03930a5a8",
+      "chunks": 6,
+      "entities": [],
+      "relationship_assertions": []
+    },
+    {
+      "path": "docs/P1_4_DETECTION_SPEC.md",
+      "title": "P1.4 Entity-level Detection Specification",
+      "source_status": "shadow_and_approval_gated_specification",
+      "manifest_sha256": "5a068358c0c43d82e3e25877cc3c09b5a24fa74119c52cf760d29d1eff8c0e98",
+      "actual_sha256": "5a068358c0c43d82e3e25877cc3c09b5a24fa74119c52cf760d29d1eff8c0e98",
+      "hash_match": true,
+      "document_id": "c63bdb7a8dcd42f809d7e9f5",
+      "content_hash": "259df77a15db57925e86ed21ae87f5c9f6276ee614e16566fcd8f13b37e3d3ec",
+      "chunks": 6,
+      "entities": [],
+      "relationship_assertions": []
+    },
+    {
+      "path": "docs/DDE2_RECONCILIATION_REPORT.md",
+      "title": "DDE-2 Global / Carrier / Error Reconciliation",
+      "source_status": "closed_for_declared_fixture_scope",
+      "manifest_sha256": "d3a3dd9d8b6f986fc9d88175940ac6f5790d449a839bb37e97ec049d9a6d0201",
+      "actual_sha256": "d3a3dd9d8b6f986fc9d88175940ac6f5790d449a839bb37e97ec049d9a6d0201",
+      "hash_match": true,
+      "document_id": "d04d4c6954d959beadb7ad35",
+      "content_hash": "0726dd7f6448a12e752ad7828958dd2eba5d1d70f1ff7673dd9e24c7980f19a4",
+      "chunks": 2,
+      "entities": [],
+      "relationship_assertions": []
+    },
+    {
+      "path": "docs/DDE3_EVENT_TIME_CLOSURE.md",
+      "title": "DDE-3 Event-Time Windows, Watermarks and Late Events",
+      "source_status": "closed_for_deterministic_fixture_scope",
+      "manifest_sha256": "fd5586ddf4efabe11b4bbf5eabd5f0e9d9c1a75b051462660ce63faccd70bd3d",
+      "actual_sha256": "fd5586ddf4efabe11b4bbf5eabd5f0e9d9c1a75b051462660ce63faccd70bd3d",
+      "hash_match": true,
+      "document_id": "ebf9596b0b59c48b009cc4a1",
+      "content_hash": "39b99950a09d59110358740b14e6f7e71aa1c26f6ac76dc8e0e5cf001dca6e9c",
+      "chunks": 2,
+      "entities": [
+        "error:CARRIER_ERROR"
+      ],
+      "relationship_assertions": []
+    },
+    {
+      "path": "docs/P1_8_DATA_TIME_SEMANTICS_AUDIT.md",
+      "title": "P1.8 Data Time Semantics Audit",
+      "source_status": "audit_report",
+      "manifest_sha256": "0b9bb08d2bc7d1597a658e1377387516bb188dadc621517ca87f48934d861b2e",
+      "actual_sha256": "0b9bb08d2bc7d1597a658e1377387516bb188dadc621517ca87f48934d861b2e",
+      "hash_match": true,
+      "document_id": "ee6e33acb64730ee1e135324",
+      "content_hash": "df55c7b95651971543362153d45b1a2a6c6176a67cd2015ebc417cffc3704f69",
+      "chunks": 3,
+      "entities": [],
+      "relationship_assertions": []
+    },
+    {
+      "path": "docs/P1_7_CLOSURE_DECISION.md",
+      "title": "P1.7 Bytewax Shadow Validation Closure Decision",
+      "source_status": "closed_with_limitations_shadow_only",
+      "manifest_sha256": "1b6ff7e6fa8e4c21a44f5fd0ea324a532cd1b1ebac47c2271dca73afbd2daee5",
+      "actual_sha256": "1b6ff7e6fa8e4c21a44f5fd0ea324a532cd1b1ebac47c2271dca73afbd2daee5",
+      "hash_match": true,
+      "document_id": "d3b339c8c999c717b5f4616d",
+      "content_hash": "a0e46559c37614baedd65f679707ff99b02dd54515dd8841dc1f7dbab24c398f",
+      "chunks": 5,
+      "entities": [],
+      "relationship_assertions": []
+    }
+  ]
+}

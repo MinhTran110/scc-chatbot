@@ -14,7 +14,7 @@ def search_knowledge(store: JsonKnowledgeStore, query: str, limit: int = 10) -> 
         "status": "success",
         "data": {"results": [item.to_dict() for item in evidence]},
         "evidence": [item.to_dict() for item in evidence],
-        "provenance": [{"chunk_id": item.chunk_id, "document_id": item.document_id, "source_uri": item.source_uri} for item in evidence],
+        "provenance": [{"chunk_id": item.chunk_id, "document_id": item.document_id, "source_uri": item.source_uri, **item.provenance} for item in evidence],
         "limitations": ["Current vertical slice uses lexical retrieval; vector/graph adapters are not enabled."],
         "generated_at": "runtime",
         "request_id": "local",

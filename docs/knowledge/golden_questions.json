@@ -1,0 +1,5 @@
+[
+  {"id":"gq-001","question":"What does 503_CONGESTION mean?","required_terms":["503_CONGESTION"],"expected_sources":["docs/knowledge"]},
+  {"id":"gq-002","question":"Explain the Neo4j GraphRAG architecture and provenance.","required_terms":["Neo4j","provenance"],"expected_sources":["docs/knowledge/GRAPHRAG_ARCHITECTURE.md"]},
+  {"id":"gq-003","question":"How does the Knowledge MCP search return evidence?","required_terms":["evidence","search_knowledge"],"expected_sources":["docs/knowledge/MCP_INTEGRATION.md"]}
+]
