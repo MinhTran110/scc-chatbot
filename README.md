@@ -257,7 +257,7 @@ PYTHONPATH=mcp-servers python3 -m unittest discover \
   -s tests -p 'test_knowledge.py' -v
 ```
 
-Live LiteLLM:
+LiteLLM live:
 
 ```bash
 cd backend
@@ -285,71 +285,71 @@ docs/knowledge/SCC_PHASE2_VALIDATION_REPORT.md
 docs/knowledge/AURA_AUDIT_PACKAGE.md
 ```
 
-## Current limitations
+## Các giới hạn hiện tại
 
-- No authentication/RBAC or document-level access control.
-- No Metrics MCP implementation yet.
-- No production conversation persistence.
-- Knowledge Base is a pilot/vertical slice, not a complete SCC operational corpus.
-- Neo4j Aura live access depends on network egress/proxy availability.
-- Semantic graph edges are not populated without reviewed source assertions.
-- LiteLLM gateway must be running separately at port `4000`.
+- Chưa có authentication/RBAC hoặc access control theo document.
+- Chưa có Metrics MCP hoàn chỉnh.
+- Chưa có conversation persistence cho production.
+- Knowledge Base mới ở mức pilot/vertical slice, chưa phải SCC operational corpus đầy đủ.
+- Aura live access phụ thuộc network egress/proxy.
+- Semantic graph edge chưa được populate nếu chưa có source assertion được review.
+- LiteLLM gateway phải chạy riêng tại port `4000`.
 
 ---
 
-## Technical report
+## Báo cáo kỹ thuật
 
-### Executive summary
+### Tóm tắt điều hành
 
-SCC Anomaly Chatbot is a retrieval-first assistant, not a generic autonomous agent. The backend retrieves approved knowledge before calling the model and returns the answer together with the evidence and provenance used to construct it.
+SCC Anomaly Chatbot là trợ lý theo mô hình retrieval-first, không phải agent tự trị tổng quát. Backend truy xuất tri thức đã được phê duyệt trước khi gọi model và trả về câu trả lời cùng evidence, provenance đã dùng để xây dựng câu trả lời.
 
-The current implementation is intended for controlled internal development and architecture validation. It demonstrates the complete local path from browser request to retrieval, MCP tool execution, grounded LLM response and streamed UI rendering. It does not yet provide the identity, authorization, metrics access, persistence or network guarantees required for a production operational assistant.
+Bản triển khai hiện tại phục vụ phát triển nội bộ có kiểm soát và xác minh kiến trúc. Hệ thống đã thể hiện đầy đủ luồng local từ request trên browser, retrieval, thực thi MCP tool, LLM response có grounding đến render streaming trên UI. Hệ thống chưa có identity, authorization, metrics access, persistence và các bảo đảm network cần thiết cho trợ lý vận hành production.
 
-### Scope matrix
+### Ma trận phạm vi
 
-| Capability | Current status | Notes |
+| Khả năng | Trạng thái | Ghi chú |
 |---|---|---|
-| Browser chat UI | Available | React/Vite, conversation history, themes, notes |
-| Multi-turn conversation | Available locally | History is stored in browser `localStorage` |
-| Streaming response | Available | Length-prefixed UTF-8 JSON frames |
-| Markdown response rendering | Available | GFM tables and code blocks supported |
-| Knowledge MCP | Available | stdio JSON-RPC child process |
-| Local lexical retrieval | Available | JSON knowledge store, bounded results |
-| Evidence/provenance | Available | Returned by retrieval and chat response |
-| Bounded graph retrieval | Implemented, environment-dependent | Requires Aura connectivity |
-| Neo4j Aura live access | Blocked in current environment | Proxy/TLS and Bolt egress issue |
-| Semantic graph population | Blocked by governance | No approved relationship assertions |
-| Metrics MCP | Not implemented | SCC metric contracts still require approval |
-| pgvector retrieval | Deferred | Lexical baseline comes first |
-| Authentication/RBAC | Not implemented | Do not expose publicly |
-| Production persistence | Not implemented | No server-side conversation database |
+| Browser chat UI | Đã có | React/Vite, lịch sử conversation, theme, notes |
+| Multi-turn conversation | Có ở local | History được lưu trong `localStorage` của browser |
+| Streaming response | Đã có | Frame JSON UTF-8 có prefix độ dài |
+| Markdown response rendering | Đã có | Hỗ trợ bảng GFM và code block |
+| Knowledge MCP | Đã có | Child process JSON-RPC qua stdio |
+| Local lexical retrieval | Đã có | JSON knowledge store, kết quả bị giới hạn |
+| Evidence/provenance | Đã có | Được trả về từ retrieval và chat response |
+| Bounded graph retrieval | Đã triển khai, phụ thuộc environment | Cần kết nối Aura |
+| Neo4j Aura live access | Bị block trong environment hiện tại | Gặp vấn đề proxy/TLS và outbound Bolt |
+| Semantic graph population | Bị block bởi governance | Chưa có relationship assertion được phê duyệt |
+| Metrics MCP | Chưa triển khai | Hợp đồng metric SCC vẫn cần phê duyệt |
+| pgvector retrieval | Tạm hoãn | Cần hoàn thiện lexical baseline trước |
+| Authentication/RBAC | Chưa triển khai | Không expose public |
+| Production persistence | Chưa triển khai | Chưa có database conversation phía server |
 
-### Intended users
+### Đối tượng sử dụng
 
-- SCC developers investigating technical behavior and source specifications.
-- Data/platform engineers validating anomaly-detection pipeline assumptions.
-- Knowledge-engineering teams evaluating ingestion, retrieval and provenance.
-- Architecture reviewers assessing the GraphRAG and MCP boundaries.
-- Operators using the assistant as a read-only research aid after the corpus and access controls are approved.
+- Developer SCC điều tra hành vi kỹ thuật và specification nguồn.
+- Kỹ sư data/platform xác minh các giả định của pipeline phát hiện anomaly.
+- Nhóm knowledge engineering đánh giá ingestion, retrieval và provenance.
+- Người review kiến trúc đánh giá ranh giới GraphRAG và MCP.
+- Operator dùng trợ lý như công cụ nghiên cứu read-only sau khi corpus và access control được phê duyệt.
 
-### Core design principles
+### Nguyên tắc thiết kế cốt lõi
 
-1. **Read-only by default:** chat does not mutate SCC data or graph data.
-2. **Evidence before generation:** retrieval is performed before the LLM call.
-3. **Controlled tools:** only fixed, validated MCP tools are exposed.
-4. **Provenance is part of the response:** evidence must retain source identity and status.
-5. **No inferred graph truth:** co-occurrence is not converted into a relationship.
-6. **Explicit limitations:** unavailable dependencies and insufficient evidence are surfaced.
-7. **Separate environments:** pilot operational knowledge uses its own namespace.
-8. **No secrets in source control:** `.env`, `.data` and credentials stay local.
+1. **Mặc định read-only:** chat không thay đổi dữ liệu SCC hoặc graph.
+2. **Evidence trước generation:** retrieval được thực hiện trước khi gọi LLM.
+3. **Tool có kiểm soát:** chỉ expose các MCP tool cố định và đã validate.
+4. **Provenance là một phần response:** evidence phải giữ source identity và status.
+5. **Không suy diễn graph truth:** co-occurrence không được chuyển thành relationship.
+6. **Nêu rõ limitation:** dependency không khả dụng và evidence chưa đủ phải được hiển thị.
+7. **Tách environment:** operational knowledge pilot dùng namespace riêng.
+8. **Không lưu secret trong source control:** `.env`, `.data` và credential chỉ tồn tại local.
 
-## Detailed runtime architecture
+## Kiến trúc runtime chi tiết
 
-### Browser/UI layer
+### Lớp Browser/UI
 
-The browser loads the Vite application from port `5173`. The UI sends requests to relative `/api` paths so that the Vite proxy forwards them to backend port `8010`. This avoids exposing the LiteLLM key to the browser.
+Browser load ứng dụng Vite từ port `5173`. UI gửi request tới path tương đối `/api`, Vite proxy chuyển tiếp tới backend port `8010`. Cách này tránh expose LiteLLM key cho browser.
 
-The UI maintains a local conversation structure:
+UI duy trì cấu trúc conversation local:
 
 ```text
 Conversation {
@@ -363,27 +363,27 @@ Conversation {
 }
 ```
 
-The browser sends only bounded conversation history to the backend. The backend limits the history included in the LLM prompt to recent messages.
+Browser chỉ gửi conversation history có giới hạn tới backend. Backend giới hạn history đưa vào prompt LLM ở các message gần nhất.
 
-### Backend/API layer
+### Lớp Backend/API
 
-The Express backend is the policy boundary. It owns:
+Express backend là policy boundary. Backend chịu trách nhiệm:
 
-- Request validation.
-- Conversation context handling.
-- Knowledge MCP process lifecycle.
-- MCP tool allowlist enforcement.
+- Validate request.
+- Xử lý conversation context.
+- Vòng đời process Knowledge MCP.
+- Enforcement MCP tool allowlist.
 - Retrieval-first orchestration.
-- Evidence and provenance assembly.
-- LLM client configuration.
-- Streaming protocol framing.
-- Health and readiness reporting.
+- Tập hợp evidence và provenance.
+- Cấu hình LLM client.
+- Đóng frame cho streaming protocol.
+- Báo cáo health và readiness.
 
-The LLM never receives database credentials, unrestricted Cypher, unrestricted SQL or direct browser access to LiteLLM.
+LLM không bao giờ nhận database credential, Cypher/SQL không giới hạn hoặc quyền truy cập trực tiếp tới LiteLLM từ browser.
 
-### Knowledge/MCP layer
+### Lớp Knowledge/MCP
 
-Knowledge MCP is a Python process started by the backend through stdio. The transport is a minimal JSON-RPC implementation with an allowlisted tool catalog. The current tools are:
+Knowledge MCP là Python process được backend khởi động qua stdio. Transport là JSON-RPC tối giản với tool catalog được allowlist. Các tool hiện tại:
 
 ```text
 search_knowledge(query, limit)
@@ -392,19 +392,19 @@ get_entity_relationships(entity_id, limit)
 get_subgraph(entity_id, max_hops, limit)
 ```
 
-The MCP server can use the local JSON store for lexical retrieval. Graph tools use the configured Neo4j Query API adapter when a graph connection is available.
+MCP server có thể dùng JSON store local cho lexical retrieval. Graph tool dùng Neo4j Query API adapter đã cấu hình khi có kết nối graph.
 
-### Model layer
+### Lớp Model
 
-The backend uses the OpenAI-compatible LiteLLM API. LiteLLM hides provider-specific details and exposes a model alias such as `scc-assistant`. The backend supports both normal completion and streamed completion.
+Backend dùng LiteLLM API tương thích OpenAI. LiteLLM che giấu khác biệt giữa các provider và expose model alias như `scc-assistant`. Backend hỗ trợ cả completion thông thường và completion streaming.
 
-### Graph layer
+### Lớp Graph
 
-Neo4j is a target graph store for entities and evidence-backed relationships. It is not required for local lexical chat to start, but graph evidence is unavailable while Aura connectivity is blocked.
+Neo4j là graph store mục tiêu cho entity và relationship có evidence. Neo4j không bắt buộc để chạy local lexical chat, nhưng graph evidence không khả dụng khi kết nối Aura bị block.
 
-## Request lifecycle
+## Vòng đời request
 
-### Synchronous request
+### Request đồng bộ
 
 ```text
 POST /api/chat
@@ -418,7 +418,7 @@ POST /api/chat
   -> return answer/evidence/provenance/limitations
 ```
 
-### Streaming request
+### Request streaming
 
 ```text
 POST /api/chat/stream
@@ -428,21 +428,21 @@ POST /api/chat/stream
   -> emit done frame
 ```
 
-### Error behavior
+### Xử lý lỗi
 
-| Condition | Typical response |
+| Điều kiện | Response điển hình |
 |---|---|
-| Empty message | HTTP `400` |
-| Missing LLM configuration | HTTP `503`, `llm_not_configured` |
-| Knowledge MCP timeout/error | HTTP `503`, `knowledge_unavailable` |
-| LLM/provider failure | HTTP `502`, `llm_unavailable` |
-| LiteLLM unavailable at readiness probe | HTTP `503`, `degraded` |
+| Message rỗng | HTTP `400` |
+| Thiếu cấu hình LLM | HTTP `503`, `llm_not_configured` |
+| Knowledge MCP timeout/lỗi | HTTP `503`, `knowledge_unavailable` |
+| LLM/provider lỗi | HTTP `502`, `llm_unavailable` |
+| LiteLLM không khả dụng khi readiness probe | HTTP `503`, `degraded` |
 
-## API reference
+## Tham chiếu API
 
 ### `GET /health`
 
-Process liveness only:
+Chỉ kiểm tra process còn sống:
 
 ```json
 {
@@ -453,7 +453,7 @@ Process liveness only:
 
 ### `GET /health/ready`
 
-Readiness probes LiteLLM `/v1/models` with a bounded timeout. A successful response looks like:
+Readiness probe LiteLLM `/v1/models` với timeout có giới hạn. Response thành công có dạng:
 
 ```json
 {
@@ -470,7 +470,7 @@ Readiness probes LiteLLM `/v1/models` with a bounded timeout. A successful respo
 }
 ```
 
-`/health` being `200` does not imply that chat is ready. Use `/health/ready` for dependency readiness.
+`/health` trả `200` không có nghĩa chat đã sẵn sàng. Dùng `/health/ready` để kiểm tra dependency readiness.
 
 ### `POST /api/chat`
 
@@ -508,21 +508,21 @@ Response:
 
 ### `POST /api/chat/stream`
 
-Content type:
+Kiểu nội dung:
 
 ```text
 application/x.scc-length-prefixed+json
 ```
 
-Wire format:
+Định dạng truyền:
 
 ```text
 <UTF-8 byte length>\n<JSON payload>\n
 ```
 
-The length is a byte count, not a JavaScript character count. This is important for Vietnamese and other Unicode content.
+Độ dài là số byte, không phải số ký tự JavaScript. Điều này quan trọng với tiếng Việt và nội dung Unicode khác.
 
-Frames:
+Các frame:
 
 ```json
 {"type":"meta","evidence":[],"provenance":[],"limitations":[]}
@@ -530,16 +530,16 @@ Frames:
 {"type":"done"}
 ```
 
-## Knowledge data model
+## Mô hình dữ liệu Knowledge
 
 ### Source document
 
-Each source document keeps:
+Mỗi source document lưu:
 
-- Stable document ID.
+- Document ID ổn định.
 - Source URI.
-- Title and source type.
-- SHA-256 content hash.
+- Tiêu đề và loại source.
+- Content hash SHA-256.
 - Version placeholder.
 - Access scope.
 - Source commit.
@@ -550,19 +550,19 @@ Each source document keeps:
 
 ### Chunk
 
-Each chunk keeps:
+Mỗi chunk lưu:
 
-- Stable chunk ID.
-- Parent document ID.
-- Parent/chunk relationship.
-- Ordinal position.
-- Text content.
+- Chunk ID ổn định.
+- ID document cha.
+- Quan hệ parent/chunk.
+- Vị trí ordinal.
+- Nội dung text.
 - Content hash.
-- Source and governance metadata.
+- Metadata source và governance.
 
 ### Entity
 
-Entities are normalized candidates such as:
+Entity là các candidate đã normalize, ví dụ:
 
 ```text
 error:503_CONGESTION
@@ -570,11 +570,11 @@ error:504_GATEWAY_TIMEOUT
 carrier:VIETTEL
 ```
 
-Entity extraction does not automatically mean that the entity is owner-approved operational truth.
+Entity được extract không đồng nghĩa entity đó là operational truth đã được owner phê duyệt.
 
 ### Relationship assertion
 
-Relationships require:
+Relationship cần có:
 
 - Subject ID.
 - Predicate.
@@ -583,11 +583,11 @@ Relationships require:
 - Evidence text.
 - Verification status.
 
-Unverified assertions are kept separate from verified semantic graph edges.
+Assertion chưa verify được giữ tách biệt với semantic graph edge đã verify.
 
-## Ingestion governance
+## Governance của ingestion
 
-The ingestion pipeline is deterministic and content-hash based:
+Ingestion pipeline có tính deterministic và dựa trên content hash:
 
 ```text
 source
@@ -599,63 +599,63 @@ source
   -> write local store
 ```
 
-The `scc-operational-pilot` namespace is intentionally separate from `chatbot-development`. Ingestion into the pilot namespace requires an approved manifest. Neo4j population is a separate gated action and is not implied by local ingestion.
+Namespace `scc-operational-pilot` được tách riêng có chủ đích khỏi `chatbot-development`. Ingestion vào pilot namespace cần manifest đã phê duyệt. Populate Neo4j là một bước gate riêng, không tự động phát sinh từ local ingestion.
 
-Evaluation artifacts such as `golden_questions.json` are excluded from operational retrieval. They remain available to the evaluator so retrieval quality can be measured without contaminating operational answers.
+Artifact evaluation như `golden_questions.json` bị loại khỏi operational retrieval. Chúng vẫn dành cho evaluator để đo chất lượng retrieval mà không làm nhiễm câu trả lời operational.
 
-## GraphRAG safety model
+## Mô hình an toàn GraphRAG
 
-The graph branch is bounded and evidence-oriented:
+Graph branch bị giới hạn và hướng theo evidence:
 
-- Entity lookup is only attempted for explicit recognized IDs.
-- Relationship lookup has a result limit.
-- Subgraph lookup has a maximum hop count.
-- Graph results are merged with lexical evidence rather than replacing source evidence.
-- Graph failures become limitations instead of silently fabricating graph facts.
-- Arbitrary Cypher is not exposed.
+- Chỉ lookup entity khi có ID rõ ràng đã được nhận diện.
+- Relationship lookup có giới hạn kết quả.
+- Subgraph lookup có giới hạn số hop tối đa.
+- Graph result được merge với lexical evidence thay vì thay thế source evidence.
+- Graph failure được ghi thành limitation thay vì âm thầm bịa graph fact.
+- Không expose Cypher tùy ý.
 
-The following are deliberately not accepted as proof of a semantic relationship:
+Các trường hợp sau cố ý không được chấp nhận là bằng chứng của semantic relationship:
 
-- Two entities appearing in the same chunk.
-- Two columns occurring in the same SQL statement.
-- Shared metric grouping.
-- LLM speculation.
-- Name similarity alone.
+- Hai entity cùng xuất hiện trong một chunk.
+- Hai column cùng xuất hiện trong một SQL statement.
+- Cùng thuộc một nhóm metric.
+- Suy đoán của LLM.
+- Chỉ dựa trên similarity của tên.
 
-## Neo4j transport and connectivity
+## Transport và kết nối Neo4j
 
-The repository supports two transport implementations:
+Repository hỗ trợ hai transport implementation:
 
 ### Query API
 
-Preferred K1 transport when Bolt is unstable:
+Transport K1 được ưu tiên khi Bolt không ổn định:
 
 ```text
 HTTPS POST https://<aura-host>/db/<database>/query/v2
 ```
 
-Queries use parameterized values and controlled schema operations.
+Query dùng parameterized values và các schema operation có kiểm soát.
 
 ### Python Driver/Bolt
 
-Optional adapter for environments where `neo4j+s://` or `neo4j+ssc://` connectivity is stable. It is not required by the Query API path.
+Adapter tùy chọn cho environment có kết nối `neo4j+s://` hoặc `neo4j+ssc://` ổn định. Query API path không bắt buộc adapter này.
 
-### Current connectivity status
+### Trạng thái kết nối hiện tại
 
-The current execution environment has configured Aura variables and DNS resolution, but proxy/TLS access to Aura and direct Bolt `7687` access are blocked. Therefore:
+Environment hiện tại đã có Aura variables và DNS resolution, nhưng proxy/TLS tới Aura và truy cập trực tiếp Bolt `7687` đều bị block. Vì vậy:
 
 ```text
 Aura live audit: BLOCKED
-Aura graph inventory: not claimed
-Hybrid GraphRAG E2E: not claimed as PASS
+Aura graph inventory: chưa claim
+Hybrid GraphRAG E2E: chưa claim PASS
 Neo4j writes: 0
 ```
 
-The correct next step is a runner, workstation, bastion or private network path that can reach Aura. Switching drivers within the same blocked network does not fix the underlying issue.
+Bước tiếp theo đúng là dùng runner, workstation, bastion hoặc private network path có thể truy cập Aura. Đổi driver trong cùng network bị block không giải quyết được nguyên nhân gốc.
 
-## Deployment reference
+## Tham chiếu deployment
 
-The persistent local stack is defined in `docker-compose.chatbot.yml`:
+Stack local chạy nền được định nghĩa trong `docker-compose.chatbot.yml`:
 
 ```text
 backend:
@@ -671,21 +671,21 @@ frontend:
   restart: unless-stopped
 ```
 
-LiteLLM remains a separate stack at port `4000`. The chatbot Compose file does not stop or replace the security agent at port `8000`.
+LiteLLM vẫn là stack riêng tại port `4000`. Chatbot Compose không dừng hoặc thay thế security agent tại port `8000`.
 
-This Compose setup is suitable for local/internal use. It is not yet a complete production deployment because it lacks:
+Compose setup này phù hợp cho local/internal use. Đây chưa phải deployment production hoàn chỉnh vì còn thiếu:
 
-- Pinned image digests.
-- Production reverse proxy and TLS termination.
-- Secret manager integration.
-- Multi-user authorization.
-- Centralized logs and metrics.
-- Server-side conversation persistence.
-- Backup and disaster recovery policy.
+- Pin image digest.
+- Production reverse proxy và TLS termination.
+- Tích hợp secret manager.
+- Authorization cho nhiều user.
+- Log và metric tập trung.
+- Conversation persistence phía server.
+- Chính sách backup và disaster recovery.
 
-## Operational troubleshooting
+## Xử lý sự cố vận hành
 
-### UI shows connection refused
+### UI báo connection refused
 
 ```bash
 docker compose -f docker-compose.chatbot.yml ps
@@ -693,16 +693,16 @@ curl -i http://127.0.0.1:5173/
 docker compose -f docker-compose.chatbot.yml logs --tail=100 frontend
 ```
 
-### Backend is not reachable
+### Không truy cập được backend
 
 ```bash
 curl -i http://127.0.0.1:8010/health
 docker compose -f docker-compose.chatbot.yml logs --tail=100 backend
 ```
 
-Verify that port `8000` is still owned by the security agent and that the chatbot is configured for `8010`.
+Xác minh port `8000` vẫn thuộc security agent và chatbot được cấu hình ở `8010`.
 
-### Readiness is degraded
+### Readiness ở trạng thái degraded
 
 ```bash
 curl -i http://127.0.0.1:8010/health/ready
@@ -710,33 +710,33 @@ curl -i http://127.0.0.1:4000/health/liveliness
 docker compose -f docker-compose.chatbot.yml logs --tail=100 backend
 ```
 
-Typical causes are LiteLLM not running, wrong `LITELLM_BASE_URL`, missing `LITELLM_API_KEY` or a gateway startup/database delay.
+Nguyên nhân thường gặp: LiteLLM chưa chạy, `LITELLM_BASE_URL` sai, thiếu `LITELLM_API_KEY` hoặc gateway/database đang khởi động chậm.
 
-### Chat returns an LLM error
+### Chat trả về lỗi LLM
 
-Check `/health/ready`, LiteLLM logs and the configured model alias. Do not print or paste API keys into logs or issue reports.
+Kiểm tra `/health/ready`, log LiteLLM và model alias đã cấu hình. Không in hoặc dán API key vào log hay issue report.
 
-### Aura is unavailable
+### Aura không khả dụng
 
-Check DNS, proxy CONNECT permission, Aura allowlist and outbound access to `443`/`7687`. A local lexical answer can still work, but the response must retain a graph limitation rather than claim graph evidence.
+Kiểm tra DNS, quyền proxy CONNECT, Aura allowlist và outbound access tới `443`/`7687`. Local lexical answer vẫn có thể hoạt động, nhưng response phải giữ graph limitation thay vì claim graph evidence.
 
-## Security checklist before external exposure
+## Checklist bảo mật trước khi expose ra ngoài
 
-- Add authentication and user identity.
-- Add RBAC and document-level access checks.
-- Restrict Knowledge MCP tools per user role.
-- Add rate limiting and request size limits.
-- Add structured audit logs without secrets.
-- Add PII redaction where required.
-- Add prompt-injection/content trust boundaries.
-- Move secrets to a secret manager.
-- Use TLS and a production reverse proxy.
-- Restrict Neo4j credentials to read-only until a separately approved write workflow exists.
-- Define retention/deletion policy for conversations and evidence.
+- Thêm authentication và user identity.
+- Thêm RBAC và kiểm tra quyền theo document.
+- Giới hạn Knowledge MCP tool theo role.
+- Thêm rate limiting và giới hạn request size.
+- Thêm structured audit log không chứa secret.
+- Thêm PII redaction khi cần.
+- Thêm ranh giới tin cậy cho prompt injection/content.
+- Chuyển secret vào secret manager.
+- Dùng TLS và production reverse proxy.
+- Giới hạn Neo4j credential ở read-only cho tới khi có write workflow được phê duyệt riêng.
+- Định nghĩa chính sách retention/deletion cho conversation và evidence.
 
-## Verification commands
+## Lệnh kiểm tra và xác minh
 
-Backend:
+Kiểm tra backend:
 
 ```bash
 cd backend
@@ -744,7 +744,7 @@ npm run typecheck
 npm run test:mcp
 ```
 
-Frontend:
+Kiểm tra frontend:
 
 ```bash
 cd frontend
@@ -752,7 +752,7 @@ npm run typecheck
 npm run build
 ```
 
-Knowledge tests:
+Kiểm tra Knowledge:
 
 ```bash
 cd ..
@@ -760,14 +760,14 @@ PYTHONPATH=mcp-servers python3 -m unittest discover \
   -s mcp-servers/knowledge/tests -v
 ```
 
-Retrieval baseline:
+Đánh giá retrieval baseline:
 
 ```bash
 PYTHONPATH=mcp-servers python3 -m knowledge.evaluate_retrieval \
   .data/knowledge.json docs/knowledge/golden_questions.json
 ```
 
-Live LiteLLM:
+Xác minh LiteLLM live:
 
 ```bash
 cd backend
@@ -775,7 +775,7 @@ npm run verify:litellm
 npm run verify:e2e
 ```
 
-Read-only Aura audit:
+Audit Aura read-only:
 
 ```bash
 cd ..
@@ -787,43 +787,43 @@ PYTHONPATH=mcp-servers python3 -m knowledge.scripts.neo4j_aura_audit
 
 ## Roadmap
 
-### Phase 1 — Runtime stability
+### Phase 1 — Ổn định runtime
 
-- Keep the health-checked Compose stack.
-- Pin images/digests.
-- Add structured logs and correlation IDs.
-- Add production dependency diagnostics.
+- Duy trì Compose stack có healthcheck.
+- Pin image/digest.
+- Thêm structured log và correlation ID.
+- Thêm dependency diagnostics cho production.
 
-### Phase 2 — Aura connectivity
+### Phase 2 — Kết nối Aura
 
-- Run the read-only audit from a network environment that can reach Aura.
-- Confirm schema, indexes, collisions and graph inventory.
-- Run bounded graph read E2E.
-- Preserve the no-write gate until owner approval.
+- Chạy audit read-only từ network environment có thể truy cập Aura.
+- Xác nhận schema, index, collision và graph inventory.
+- Chạy bounded graph read E2E.
+- Giữ write gate đóng cho tới khi owner phê duyệt.
 
-### Phase 3 — Retrieval quality
+### Phase 3 — Chất lượng retrieval
 
-- Expand human-labeled golden questions.
-- Measure Precision@K, Recall@K, MRR and nDCG.
-- Compare lexical-only, graph-only and lexical+graph variants.
-- Add parent expansion, reranking and citation validation.
+- Mở rộng golden question có nhãn đánh giá của con người.
+- Đo Precision@K, Recall@K, MRR và nDCG.
+- So sánh các variant lexical-only, graph-only và lexical+graph.
+- Thêm parent expansion, reranking và citation validation.
 
 ### Phase 4 — Vector/hybrid retrieval
 
-- Add PostgreSQL/pgvector.
-- Version embedding models.
-- Implement RRF or weighted hybrid fusion.
-- Benchmark quality, latency and cost.
+- Thêm PostgreSQL/pgvector.
+- Quản lý version của embedding model.
+- Triển khai RRF hoặc weighted hybrid fusion.
+- Benchmark chất lượng, latency và cost.
 
-### Phase 5 — Operations and security
+### Phase 5 — Vận hành và bảo mật
 
-- Implement Metrics MCP only after SCC schema/metric contracts are verified.
-- Add authentication/RBAC and document authorization.
-- Add server-side conversation persistence.
-- Add rate limiting, PII redaction, audit logs and secret management.
-- Add production reverse proxy, TLS, monitoring and backup.
+- Chỉ triển khai Metrics MCP sau khi xác minh SCC schema/metric contract.
+- Thêm authentication/RBAC và document authorization.
+- Thêm conversation persistence phía server.
+- Thêm rate limiting, PII redaction, audit log và secret management.
+- Thêm production reverse proxy, TLS, monitoring và backup.
 
-## Full documentation map
+## Bản đồ tài liệu đầy đủ
 
 ```text
 docs/ARCHITECTURE.md
@@ -846,20 +846,20 @@ docs/knowledge/SCC_PHASE2_VALIDATION_REPORT.md
 docs/knowledge/PHASE_ROADMAP_STATUS.md
 ```
 
-## Final status
+## Trạng thái cuối cùng
 
 ```text
-Prototype usable:             YES
-Local lexical retrieval:      YES
-Knowledge MCP:                YES
-LiteLLM integration:          YES, when gateway is running
-Streaming chat:               YES
-Conversation UI:              YES, localStorage only
-Bounded graph code:           YES
-Aura live graph:              BLOCKED by current network/proxy
-Semantic relationships:       not approved for population
-pgvector/hybrid ranking:      DEFERRED
-Metrics MCP:                  DEFERRED
-Authentication/RBAC:          DEFERRED
-Production deployment:        NOT COMPLETE
+Prototype usable:             CÓ
+Local lexical retrieval:      CÓ
+Knowledge MCP:                CÓ
+LiteLLM integration:          CÓ, khi gateway đang chạy
+Streaming chat:               CÓ
+Conversation UI:              CÓ, chỉ dùng localStorage
+Bounded graph code:           CÓ
+Aura live graph:              BLOCKED bởi network/proxy hiện tại
+Semantic relationships:       chưa được phê duyệt để populate
+pgvector/hybrid ranking:      TẠM HOÃN
+Metrics MCP:                  TẠM HOÃN
+Authentication/RBAC:          TẠM HOÃN
+Production deployment:        CHƯA HOÀN TẤT
 ```
