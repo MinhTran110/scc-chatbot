@@ -82,6 +82,182 @@ Knowledge MCP (stdio)
         +--> LiteLLM :4000 -> model provider
 ```
 
+## Sơ đồ luồng hoàn chỉnh
+
+Các sơ đồ dưới đây mô tả luồng thực tế của phiên bản hiện tại. GitHub sẽ render các khối `mermaid`; phần ASCII ở trên là bản dự phòng khi nền tảng không hỗ trợ Mermaid.
+
+### 1. Luồng khởi động và deployment
+
+```mermaid
+flowchart TD
+    A[Người dùng chạy Docker Compose] --> B[Docker daemon]
+    B --> C[Backend container :8010]
+    B --> D[Frontend container :5173]
+    B --> E[LiteLLM stack :4000<br/>repository ~/ai-gateway]
+    C --> C1[Healthcheck GET /health]
+    D --> D1[Healthcheck GET /]
+    C1 --> F{Backend healthy?}
+    F -- Chưa --> C2[Container restart theo restart policy]
+    C2 --> C1
+    F -- Có --> D2[Frontend được phép khởi động]
+    D2 --> G[Browser mở http://127.0.0.1:5173]
+    E --> H{LiteLLM /v1/models reachable?}
+    H -- Chưa --> I[/health/ready = 503 degraded/]
+    H -- Có --> J[/health/ready = 200 ready/]
+    K[Security agent :8000] -. Giữ nguyên, không bị chatbot chiếm port .-> B
+```
+
+### 2. Luồng chat streaming end-to-end
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Người dùng
+    participant UI as React/Vite :5173
+    participant API as Express Backend :8010
+    participant Agent as RetrievalFirstOrchestrator
+    participant MCP as Knowledge MCP stdio
+    participant LLM as LiteLLM :4000
+
+    User->>UI: Nhập câu hỏi và bấm gửi
+    UI->>API: POST /api/chat/stream {message, history}
+    API->>API: Validate message/history
+    API->>Agent: stream(message, history)
+    Agent->>MCP: tools/call search_knowledge
+    MCP-->>Agent: evidence + provenance + limitations
+    Agent->>Agent: Nhận diện error/carrier ID rõ ràng
+    opt Có entity phù hợp
+        Agent->>MCP: get_entity_details
+        Agent->>MCP: get_entity_relationships
+        Agent->>MCP: get_subgraph
+        MCP-->>Agent: bounded graph evidence
+    end
+    Agent-->>API: meta frame
+    API-->>UI: length-prefixed {type: meta}
+    Agent->>LLM: chat.completions(stream=true, grounded context)
+    loop Mỗi content delta
+        LLM-->>API: delta text
+        API-->>UI: length-prefixed {type: delta}
+        UI->>UI: Cập nhật answer tức thời
+    end
+    API-->>UI: length-prefixed {type: done}
+    UI->>UI: Lưu assistant message vào conversation local
+```
+
+### 3. Luồng retrieval-first và grounding
+
+```mermaid
+flowchart LR
+    Q[Câu hỏi hiện tại] --> V[Validate request]
+    V --> S[search_knowledge]
+    S --> L[Lexical retrieval<br/>local Knowledge Store]
+    L --> E1[Evidence chunks]
+    Q --> X[Nhận diện explicit entity IDs]
+    X -->|error/carrier rõ ràng| G1[get_entity_details]
+    G1 --> G2[get_entity_relationships]
+    G2 --> G3[get_subgraph bounded]
+    G3 --> E2[Graph evidence]
+    X -->|Không có entity| E3[Không gọi graph branch]
+    E1 --> F[Fusion evidence + provenance]
+    E2 --> F
+    E3 --> F
+    F --> C[Grounded context]
+    C --> M[LiteLLM model]
+    M --> A[Answer]
+    F --> R[Evidence/provenance/limitations]
+    A --> O[Chat response]
+    R --> O
+```
+
+### 4. Luồng Knowledge MCP và Neo4j
+
+```mermaid
+flowchart TD
+    B[Backend KnowledgeMcpClient] -->|spawn + stdio JSON-RPC| K[Knowledge MCP server]
+    K --> T{Tool được allowlist?}
+    T -- Không --> E[Trả MCP error]
+    T -- Có --> Q{Tool được gọi}
+    Q -->|search_knowledge| LS[JsonKnowledgeStore]
+    LS --> LR[Lexical search]
+    LR --> EV[Evidence envelope]
+    Q -->|Graph tools| C[Neo4j adapter]
+    C --> QA[Query API HTTPS]
+    C --> BO[Python Driver/Bolt]
+    QA --> N{Aura network khả dụng?}
+    BO --> N
+    N -- Có --> GE[Graph result bounded]
+    N -- Không --> GL[Graph limitation:<br/>graph_lookup_unavailable]
+    EV --> R[Backend fusion]
+    GE --> R
+    GL --> R
+```
+
+> Trong environment hiện tại, nhánh Aura đang `BLOCKED` ở network/proxy. Vì vậy local lexical retrieval vẫn hoạt động, còn graph result chỉ được đưa vào khi transport thực sự kết nối thành công.
+
+### 5. Luồng format streaming length-prefixed
+
+```mermaid
+flowchart LR
+    A[LLM content delta] --> B[Backend JSON.stringify]
+    B --> C[Đếm byte UTF-8]
+    C --> D[<byte-length>\\n<JSON>\\n]
+    D --> E[HTTP chunked response]
+    E --> F[Frontend Uint8Array buffer]
+    F --> G[Đọc prefix theo byte]
+    G --> H[Chờ đủ payload bytes]
+    H --> I[Decode UTF-8 + JSON.parse]
+    I --> J[Cập nhật answer]
+```
+
+Format frame:
+
+```text
+3353\n{"type":"meta","evidence":[],"provenance":[],"limitations":[]}\n
+...\n{"type":"delta","content":"..."}\n
+...\n{"type":"done"}\n```
+
+### 6. Luồng ingestion và governance
+
+```mermaid
+flowchart TD
+    A[Source files] --> B[Manifest kiểm tra]
+    B --> C{Đã approve?}
+    C -- Chưa --> X[Block ingestion/publish]
+    C -- Có --> D[Normalize + SHA-256 hash]
+    D --> E[Deterministic chunking]
+    E --> F[Rule-based entity extraction]
+    F --> G[Evidence-backed assertions]
+    G --> H[Local pilot store]
+    H --> I{Đánh giá relationship}
+    I -- Chưa có direct evidence --> J[Giữ assertion/unverified]
+    I -- Có direct evidence + owner approval --> K[Collision preflight]
+    K --> L{Aura/network OK?}
+    L -- Không --> M[Không ghi Neo4j, trạng thái BLOCKED]
+    L -- Có --> N[Controlled graph population]
+    O[golden_questions.json] --> P[Evaluator riêng]
+    P -. Không đi vào operational retrieval .-> H
+```
+
+### 7. Luồng health, readiness và xử lý lỗi
+
+```mermaid
+flowchart TD
+    A[GET /health] --> B{Backend process sống?}
+    B -- Không --> C[Connection refused / container restart]
+    B -- Có --> D[HTTP 200 status: ok]
+    E[GET /health/ready] --> F[Kiểm tra LITELLM_API_KEY]
+    F -- Thiếu --> G[HTTP 503 llm not configured]
+    F -- Có --> H[GET LiteLLM /v1/models, timeout bounded]
+    H -- Timeout/error --> I[HTTP 503 degraded]
+    H -- HTTP error --> I
+    H -- HTTP 200 --> J[HTTP 200 ready]
+    K[POST /api/chat] --> L{Knowledge MCP OK?}
+    L -- Không --> M[HTTP 503 knowledge_unavailable]
+    L -- Có --> N{LLM call OK?}
+    N -- Không --> O[HTTP 502 llm_unavailable]
+    N -- Có --> P[HTTP 200 grounded response]
+```
+
 ## Chạy local
 
 ### LiteLLM
