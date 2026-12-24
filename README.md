@@ -1,8 +1,30 @@
 # SCC Anomaly Chatbot
 
-Read-only AI assistant cho SCC Anomaly Detection. Chatbot truy xuất knowledge evidence qua Knowledge MCP, kết hợp lexical retrieval với bounded Neo4j graph retrieval khi query có entity rõ ràng, sau đó gửi context có provenance tới LiteLLM.
+SCC Anomaly Chatbot là trợ lý AI **read-only** hỗ trợ tra cứu, giải thích và điều tra các vấn đề liên quan đến SCC Anomaly Detection. Backend gọi các tool được allowlist của Knowledge MCP, thu thập evidence/provenance rồi mới gửi context có kiểm soát tới LLM thông qua LiteLLM.
 
 > **Trạng thái:** prototype usable / retrieval-first vertical slice. Metrics MCP, pgvector, authentication/RBAC và production deployment chưa hoàn tất.
+
+## Mục đích sử dụng
+
+Chatbot hỗ trợ nhóm phát triển và vận hành SCC:
+
+- Giải thích error code, pipeline, schema và thuật ngữ từ corpus đã ingest.
+- Tìm source document/chunk có liên quan.
+- Trả lời kèm evidence, source URI, provenance và limitations.
+- Hỗ trợ điều tra anomaly theo hướng evidence-first.
+- Tra cứu error/entity và bounded graph context khi Neo4j Aura khả dụng.
+- Hỏi tiếp nhiều lượt trong cùng conversation.
+
+Ví dụ câu hỏi:
+
+```text
+Explain 503_CONGESTION and its operational meaning.
+How does the SCC time-series pipeline work?
+What evidence supports the current graph architecture?
+What must be verified before writing semantic relationships to Aura?
+```
+
+Không dùng chatbot để thay thế incident commander, thực thi SQL/Cypher tùy ý, ghi dữ liệu SCC/Neo4j, hoặc khẳng định root cause khi corpus không có evidence trực tiếp. Metrics MCP hiện chưa hoàn thiện nên không dùng chatbot làm nguồn operational metrics chính thức.
 
 ## Port và service
 
@@ -14,6 +36,32 @@ Read-only AI assistant cho SCC Anomaly Detection. Chatbot truy xuất knowledge 
 | LiteLLM | `4000` | OpenAI-compatible gateway |
 
 Port `8000` dành cho security agent và **không được chatbot sử dụng**.
+
+## Cách sử dụng nhanh
+
+1. Khởi động LiteLLM ở `~/ai-gateway`.
+2. Khởi động chatbot bằng Docker Compose hoặc backend/frontend thủ công.
+3. Kiểm tra `/health/ready` trả HTTP `200`.
+4. Mở `http://127.0.0.1:5173/`.
+5. Nhập câu hỏi; các câu hỏi tiếp theo nằm trong cùng conversation cho đến khi bấm `New chat`.
+
+Kiểm tra API:
+
+```bash
+curl -sS http://127.0.0.1:8010/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"Explain 503_CONGESTION"}'
+```
+
+Streaming API:
+
+```bash
+curl -N http://127.0.0.1:8010/api/chat/stream \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"Explain the SCC time-series pipeline"}'
+```
+
+Frontend hỗ trợ conversation history, streaming, Markdown answer, evidence/provenance panel, private note và light/dark theme. History hiện lưu ở browser `localStorage`, chưa phải server-side persistence.
 
 ## Kiến trúc
 
@@ -103,10 +151,20 @@ Mở `http://127.0.0.1:5173/`.
 
 `docker-compose.chatbot.yml` tách riêng chatbot khỏi security agent. Nó bind backend ở `127.0.0.1:8010` và frontend ở `127.0.0.1:5173`; port `8000` không bị đụng tới. LiteLLM vẫn là dependency bên ngoài ở port `4000`.
 
+Hai service có `restart: unless-stopped`, nên chúng tự khởi động lại sau lỗi process và sau khi Docker daemon khởi động lại. Sau lần cài đặt đầu tiên, không cần chạy dev server thủ công mỗi lần:
+
 ```bash
 export LITELLM_API_KEY='<gateway-key>'
 docker compose -f docker-compose.chatbot.yml up -d
 docker compose -f docker-compose.chatbot.yml ps
+```
+
+Kiểm tra hoặc khởi động lại khi cần:
+
+```bash
+docker compose -f docker-compose.chatbot.yml ps
+docker compose -f docker-compose.chatbot.yml logs -f backend frontend
+docker compose -f docker-compose.chatbot.yml restart
 ```
 
 Không ghi key vào file được commit. Dừng stack bằng:
