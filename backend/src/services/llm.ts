@@ -13,6 +13,10 @@ function getClient(): OpenAI {
     apiKey: appConfig.litellmApiKey,
     timeout: appConfig.llmTimeoutMs,
     maxRetries: appConfig.llmMaxRetries,
+    defaultHeaders: {
+      "HTTP-Referer": process.env.OR_SITE_URL ?? "http://localhost:5173",
+      "X-Title": process.env.OR_APP_NAME ?? "SCC Observability AI Assistant",
+    },
   });
   return client;
 }

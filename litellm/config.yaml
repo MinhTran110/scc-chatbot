@@ -1,32 +1,46 @@
 # LiteLLM Multi-Model Proxy Configuration for SCC Observability AI Assistant
+# Optimized for lightweight API-key deployments (OpenRouter Free/Fast + Gemini + OpenAI)
+# No heavy local Ollama weights required.
 #
-# Usage:
-#   Set ONE (or more) provider keys in your .env file, plus LITELLM_MASTER_KEY:
-#     - GEMINI_API_KEY=...        (Google Gemini 2.5 Flash — recommended fast & cheap)
-#     - OPENAI_API_KEY=...        (OpenAI GPT-4o-mini)
-#     - OLLAMA_API_BASE=http://host.docker.internal:11434  (100% Free Local LLM)
-#
-# All models below can be invoked through the unified alias `scc-assistant`
-# (or directly by their specific alias).
+# Quickest setup:
+#   Set OPENROUTER_API_KEY (from https://openrouter.ai/keys) + LITELLM_MASTER_KEY.
+#   - `openrouter/openrouter/free` automatically routes to an available free model
+#     so it won't break when individual `:free` endpoints rotate.
+#   - For higher rate limits / lower latency, use `openrouter-gemini-flash` or `openrouter-gpt4o-mini`.
 
 model_list:
-  # Primary alias used by scc-chatbot backend (LITELLM_MODEL=scc-assistant)
+  # Default alias used by scc-chatbot backend (LITELLM_MODEL=scc-assistant)
   - model_name: scc-assistant
     litellm_params:
-      model: gemini/gemini-2.5-flash
-      api_key: os.environ/GEMINI_API_KEY
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+      api_base: https://openrouter.ai/api/v1
+      extra_headers:
+        HTTP-Referer: "http://localhost:5173"
+        X-Title: "SCC Observability AI Assistant"
     model_info:
-      description: "Primary fast grounded reasoning model (Google Gemini 2.5 Flash)"
+      description: "OpenRouter Auto-Free Router (zero cost, auto-selects active free model)"
 
-  # Automatic fallback under the same alias if OpenAI key is provided
-  - model_name: scc-assistant
+  # Fast paid OpenRouter aliases (low cost, higher RPM than free tier)
+  - model_name: openrouter-gemini-flash
     litellm_params:
-      model: openai/gpt-4o-mini
-      api_key: os.environ/OPENAI_API_KEY
-    model_info:
-      description: "Secondary grounded reasoning model (OpenAI GPT-4o-mini)"
+      model: openrouter/google/gemini-2.5-flash
+      api_key: os.environ/OPENROUTER_API_KEY
+      api_base: https://openrouter.ai/api/v1
+      extra_headers:
+        HTTP-Referer: "http://localhost:5173"
+        X-Title: "SCC Observability AI Assistant"
 
-  # Direct aliases if you want to pin a specific provider via LITELLM_MODEL
+  - model_name: openrouter-gpt4o-mini
+    litellm_params:
+      model: openrouter/openai/gpt-4o-mini
+      api_key: os.environ/OPENROUTER_API_KEY
+      api_base: https://openrouter.ai/api/v1
+      extra_headers:
+        HTTP-Referer: "http://localhost:5173"
+        X-Title: "SCC Observability AI Assistant"
+
+  # Direct provider alternatives (optional, if you bring direct Gemini/OpenAI keys)
   - model_name: gemini-flash
     litellm_params:
       model: gemini/gemini-2.5-flash
@@ -37,21 +51,15 @@ model_list:
       model: openai/gpt-4o-mini
       api_key: os.environ/OPENAI_API_KEY
 
-  # Local offline LLM via Ollama (run `ollama pull qwen2.5:7b` on host)
-  - model_name: ollama-local
-    litellm_params:
-      model: ollama_chat/qwen2.5:7b
-      api_base: os.environ/OLLAMA_API_BASE
-
 router_settings:
   routing_strategy: simple-shuffle
-  num_retries: 1
-  timeout: 30
+  num_retries: 2
+  timeout: 35
   allowed_fails: 2
 
 litellm_settings:
   drop_params: true
-  request_timeout: 30
+  request_timeout: 35
   set_verbose: false
 
 general_settings:
