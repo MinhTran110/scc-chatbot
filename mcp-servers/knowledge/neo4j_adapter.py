@@ -46,11 +46,33 @@ class Neo4jConfig:
 
 
 class Neo4jAdapter:
+    transport_name = "bolt"
+
     def __init__(self, config: Neo4jConfig, driver: Driver | None = None):
         if driver is None and GraphDatabase is None:
             raise RuntimeError("neo4j package is required for the Neo4j runtime adapter")
         self.config = config
         self._driver = driver or GraphDatabase.driver(config.uri, auth=(config.username, config.password))
+
+    @staticmethod
+    def _serialize(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: Neo4jAdapter._serialize(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [Neo4jAdapter._serialize(v) for v in value]
+        if hasattr(value, "items") and not isinstance(value, (str, bytes)):
+            try:
+                return {k: Neo4jAdapter._serialize(v) for k, v in dict(value).items()}
+            except Exception:
+                return str(value)
+        return value
+
+    def query(self, statement: str, parameters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        result = self._driver.execute_query(statement, database_=self.config.database, **(parameters or {}))
+        return [self._serialize(record.data()) for record in result.records]
+
+    def _request(self, statement: str, parameters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        return self.query(statement, parameters)
 
     def close(self) -> None:
         self._driver.close()

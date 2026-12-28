@@ -24,39 +24,113 @@ function userPrompt(message: string, evidenceContext?: string, history: ChatCont
   return `${conversation ? `Previous conversation:\n${conversation}\n\n` : ""}${message}${evidenceContext ? `\n\nApproved knowledge evidence:\n${evidenceContext}\n\nUse only this evidence for factual claims and state when it is insufficient.` : ""}`;
 }
 
-export async function generateAnswer(message: string, evidenceContext?: string, history: ChatContext = []): Promise<string> {
-  const response = await getClient().chat.completions.create({
-    model: appConfig.litellmModel,
-    messages: [
-      {
-        role: "system",
-        content:
-          "You are an AI assistant for the SCC anomaly detection system. Answer clearly and accurately. Do not invent system metrics or operational facts.",
-      },
-      {
-        role: "user",
-        content: userPrompt(message, evidenceContext, history),
-      },
-    ],
-    temperature: 0.2,
-  });
+const SYSTEM_PROMPT =
+  "You are the SCC Observability AI Assistant (Read-Only NOC & Analytics Copilot). " +
+  "Answer clearly in the same language as the user (Vietnamese or English). " +
+  "Use ONLY the approved Live SCC Metrics, Neo4j Knowledge Graph entities/relationships, and Knowledge Document evidence provided. " +
+  "Always cite concrete numbers, SIP error codes, carriers, and SOP steps from the evidence; never invent metrics or claim unverified root causes.";
 
-  return response.choices[0]?.message?.content ?? "";
+function synthesizeGroundedFallback(message: string, evidenceContext?: string): string {
+  const blocks = (evidenceContext ?? "")
+    .split(/\n\n+/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  const liveBlocks = blocks.filter((b) => b.includes("Source: /api/v1/") || b.includes("Live SCC") || b.includes("Top Grouped NOC") || b.includes("Top Technical SIP") || b.includes("Live Carrier"));
+  const graphBlocks = blocks.filter((b) => b.includes("Source: neo4j_"));
+  const docBlocks = blocks.filter((b) => !liveBlocks.includes(b) && !graphBlocks.includes(b));
+
+  const sections: string[] = [
+    `> **Grounded GraphRAG & Live Telemetry Mode** *(LiteLLM / API key chưa được kết nối — đang trả trực tiếp bằng chứng đã truy xuất từ SCC Live API, Neo4j Knowledge Graph và Knowledge Store; chỉ cần nạp \`GEMINI_API_KEY\` / \`OPENAI_API_KEY\` hoặc bật LiteLLM để kích hoạt suy luận tự nhiên)*`,
+    "",
+    `### Câu hỏi đang điều tra`,
+    `> ${message}`,
+  ];
+
+  if (liveBlocks.length) {
+    sections.push("", "### 1. Dữ liệu vận hành trực tiếp (SCC Live SQL API — Read-Only)");
+    for (const blk of liveBlocks.slice(0, 4)) {
+      const lines = blk.split("\n");
+      const title = lines[0]?.replace(/^\[Evidence \d+\]\s*/, "") ?? "Live Metrics";
+      const body = lines.slice(1, -1).join(" ");
+      sections.push(`- **${title}:** ${body}`);
+    }
+  }
+
+  if (graphBlocks.length) {
+    sections.push("", "### 2. Ngữ cảnh Đồ thị Tri thức (Neo4j Knowledge Graph)");
+    for (const blk of graphBlocks.slice(0, 6)) {
+      const lines = blk.split("\n");
+      const title = lines[0]?.replace(/^\[Evidence \d+\]\s*/, "") ?? "Graph Entity";
+      const body = lines.slice(1, -1).join(" ");
+      sections.push(`- **${title}:** ${body}`);
+    }
+  }
+
+  if (docBlocks.length) {
+    sections.push("", "### 3. Tài liệu & Runbook liên quan (Knowledge Store)");
+    for (const blk of docBlocks.slice(0, 4)) {
+      const lines = blk.split("\n");
+      const title = lines[0]?.replace(/^\[Evidence \d+\]\s*/, "") ?? "Document";
+      const body = lines.slice(1, -1).join(" ").slice(0, 320);
+      const src = lines[lines.length - 1] ?? "";
+      sections.push(`- **${title}:** ${body}${body.length >= 320 ? "…" : ""} *(${src})*`);
+    }
+  }
+
+  if (!liveBlocks.length && !graphBlocks.length && !docBlocks.length) {
+    sections.push("", "_Không tìm thấy bằng chứng khớp trực tiếp cho câu hỏi này trong Knowledge Store hoặc Neo4j._");
+  }
+
+  return sections.join("\n");
+}
+
+export async function generateAnswer(message: string, evidenceContext?: string, history: ChatContext = []): Promise<string> {
+  if (!appConfig.litellmApiKey && appConfig.llmFallbackRetrievalOnly) {
+    return synthesizeGroundedFallback(message, evidenceContext);
+  }
+  try {
+    const response = await getClient().chat.completions.create({
+      model: appConfig.litellmModel,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userPrompt(message, evidenceContext, history) },
+      ],
+      temperature: 0.2,
+    });
+    return response.choices[0]?.message?.content ?? "";
+  } catch (err) {
+    if (appConfig.llmFallbackRetrievalOnly) {
+      return synthesizeGroundedFallback(message, evidenceContext);
+    }
+    throw err;
+  }
 }
 
 export async function* streamAnswer(message: string, evidenceContext?: string, history: ChatContext = []): AsyncGenerator<string> {
-  const response = await getClient().chat.completions.create({
-    model: appConfig.litellmModel,
-    stream: true,
-    messages: [
-      { role: "system", content: "You are an AI assistant for the SCC anomaly detection system. Answer clearly and accurately. Do not invent system metrics or operational facts." },
-      { role: "user", content: userPrompt(message, evidenceContext, history) },
-    ],
-    temperature: 0.2,
-  });
-  for await (const part of response) {
-    const delta = part.choices[0]?.delta?.content;
-    if (delta) yield delta;
+  if (!appConfig.litellmApiKey && appConfig.llmFallbackRetrievalOnly) {
+    yield synthesizeGroundedFallback(message, evidenceContext);
+    return;
+  }
+  try {
+    const response = await getClient().chat.completions.create({
+      model: appConfig.litellmModel,
+      stream: true,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        { role: "user", content: userPrompt(message, evidenceContext, history) },
+      ],
+      temperature: 0.2,
+    });
+    for await (const part of response) {
+      const delta = part.choices[0]?.delta?.content;
+      if (delta) yield delta;
+    }
+  } catch (err) {
+    if (appConfig.llmFallbackRetrievalOnly) {
+      yield synthesizeGroundedFallback(message, evidenceContext);
+      return;
+    }
+    throw err;
   }
 }
 

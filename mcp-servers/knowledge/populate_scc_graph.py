@@ -1,0 +1,307 @@
+"""Idempotent bootstrap for SCC Local Knowledge Store (.data/knowledge.json) and Neo4j Knowledge Graph.
+
+Populates:
+1. Lexical Knowledge Store (.data/knowledge.json) from approved docs directories
+   (excluding evaluation-only artifacts such as golden_questions.json).
+2. Neo4j Knowledge Graph (Bolt local Docker or Aura HTTPS Query API v2) with
+   canonical SCC entities (SIP error codes, carriers, pipeline services,
+   canonical tables, NOC runbooks) and source-backed operational relationships.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from .extraction import extract_entities, extract_supported_relationships
+from .ingestion import ingest_directory
+from .server import init_graph_adapter
+from .storage import JsonKnowledgeStore
+
+EXCLUDED_FILENAMES = {"golden_questions.json"}
+
+SCC_CANONICAL_DOCUMENTS: list[dict[str, Any]] = [
+    {
+        "document_id": "doc:scc_operational_catalog_v2",
+        "source_uri": "scc-anomaly-detection/README.md",
+        "title": "SCC Enterprise Observability Platform v2 Architecture & SIP Catalog",
+        "authority": "high_for_declared_sql_behavior",
+        "status": "approved",
+        "corpus_namespace": "scc-operational-v2",
+    },
+    {
+        "document_id": "doc:scc_noc_runbooks_v2",
+        "source_uri": "scc-anomaly-detection/timeseries.sql",
+        "title": "SCC Canonical SQL Schema, SIP Technical Errors & NOC SOP Matrix",
+        "authority": "high_for_declared_sql_behavior",
+        "status": "approved",
+        "corpus_namespace": "scc-operational-v2",
+    },
+]
+
+SCC_CANONICAL_ENTITIES: list[dict[str, Any]] = [
+    # 5 canonical SIP technical failure codes
+    {
+        "entity_id": "error:503_CONGESTION",
+        "entity_type": "Error",
+        "canonical_name": "503_CONGESTION",
+        "severity": "P1",
+        "category": "TECHNICAL_FAILURE",
+        "description": "SIP 503 Service Unavailable — Carrier SIP trunk congestion or simultaneous channel exhaustion. Primary P1 infrastructure alert trigger.",
+        "sop_summary": "Verify carrier error share in call_timeseries_error_detail, failover outbound trunk to backup carrier, and escalate to carrier NOC.",
+    },
+    {
+        "entity_id": "error:500_SERVER_ERROR",
+        "entity_type": "Error",
+        "canonical_name": "500_SERVER_ERROR",
+        "severity": "P1",
+        "category": "TECHNICAL_FAILURE",
+        "description": "SIP 500 Internal Server Error — Upstream SBC or carrier switch internal malfunction.",
+        "sop_summary": "Check SBC health and carrier trunk logs in 06. Logs & Traces; route outbound traffic away from affected trunk.",
+    },
+    {
+        "entity_id": "error:504_GATEWAY_TIMEOUT",
+        "entity_type": "Error",
+        "canonical_name": "504_GATEWAY_TIMEOUT",
+        "severity": "P1",
+        "category": "TECHNICAL_FAILURE",
+        "description": "SIP 504 Server Time-out — Signaling gateway failed to receive a timely response from downstream PSTN/carrier.",
+        "sop_summary": "Inspect SIP signaling RTT, carrier interconnection routing, and initiate failover if failure rate breaches Wilson 95% threshold.",
+    },
+    {
+        "entity_id": "error:429_TOO_MANY_REQUESTS",
+        "entity_type": "Error",
+        "canonical_name": "429_TOO_MANY_REQUESTS",
+        "severity": "P2",
+        "category": "TECHNICAL_FAILURE",
+        "description": "SIP 429 Too Many Requests — Outbound CPS (calls-per-second) rate limit exceeded during campaign burst.",
+        "sop_summary": "Throttle auto-dialer pacing rate on active campaign in 04. Campaigns and distribute load across secondary carriers.",
+    },
+    {
+        "entity_id": "error:408_REQUEST_TIMEOUT",
+        "entity_type": "Error",
+        "canonical_name": "408_REQUEST_TIMEOUT",
+        "severity": "P1",
+        "category": "TECHNICAL_FAILURE",
+        "description": "SIP 408 Request Timeout — No provisional SIP response received from peer trunk within signaling timeout window.",
+        "sop_summary": "Check network connectivity between PBX/SBC and carrier peer IP; inspect packet loss or firewall drops.",
+    },
+    # 3 canonical Vietnamese telecom carriers
+    {
+        "entity_id": "carrier:VIETTEL",
+        "entity_type": "Carrier",
+        "canonical_name": "VIETTEL",
+        "description": "Primary outbound telecom carrier trunk monitored in SCC Contact Center.",
+    },
+    {
+        "entity_id": "carrier:VNPT",
+        "entity_type": "Carrier",
+        "canonical_name": "VNPT",
+        "description": "VNPT / Vinaphone outbound telecom carrier trunk monitored in SCC Contact Center.",
+    },
+    {
+        "entity_id": "carrier:MOBIFONE",
+        "entity_type": "Carrier",
+        "canonical_name": "MOBIFONE",
+        "description": "Mobifone outbound telecom carrier trunk monitored in SCC Contact Center.",
+    },
+    # Pipeline & Observability Services
+    {
+        "entity_id": "service:scc_producer",
+        "entity_type": "Service",
+        "canonical_name": "SCC Producer (PRODUCER_MODE=redis_only)",
+        "description": "Generates or ingests outbound CDR events and publishes them exclusively to Redis Stream scc_call_stream in single-writer mode.",
+    },
+    {
+        "entity_id": "service:redis_stream",
+        "entity_type": "Service",
+        "canonical_name": "Redis Stream (scc_call_stream + DLQ)",
+        "description": "Durable event buffer (MAXLEN 100k) with consumer group processing and Dead-Letter Queue scc_call_stream:dlq.",
+    },
+    {
+        "entity_id": "service:stream_consumer_worker",
+        "entity_type": "Service",
+        "canonical_name": "Stream Consumer Worker",
+        "description": "Sole canonical PostgreSQL writer: persists CDRs, rebuilds 15m buckets, reconciles campaign_targets, and runs shadow detection.",
+    },
+    {
+        "entity_id": "service:early_detection_shadow",
+        "entity_type": "Service",
+        "canonical_name": "Early Detection & Adaptive Shadow (1m/5m/15m, AD2, HST, ADWIN)",
+        "description": "SHADOW_ONLY intelligence layer computing 1m/5m/15m early warnings, leak-free prequential AD2_DYNAMIC, prequential HST_RUNTIME_SHADOW, and ADWIN drift.",
+    },
+    {
+        "entity_id": "service:fastapi_v2",
+        "entity_type": "Service",
+        "canonical_name": "SCC Observability API (FastAPI v2)",
+        "description": "Enterprise REST API (:8001) serving all 11 React modules, Incident Episode grouping, Campaign CRUD, RBAC API-Key guard, and live telemetry.",
+    },
+    # Canonical PostgreSQL Tables
+    {
+        "entity_id": "table:call_timeseries",
+        "entity_type": "Service",
+        "canonical_name": "public.call_timeseries",
+        "description": "Official 15-minute SQL aggregation baseline table (calls_total, calls_answered, calls_connected, calls_failed, failure_rate, avg_duration).",
+    },
+    {
+        "entity_id": "table:call_timeseries_error_detail",
+        "entity_type": "Service",
+        "canonical_name": "public.call_timeseries_error_detail",
+        "description": "Carrier x SIP Error Code 15-minute breakdown table used for carrier root-cause isolation.",
+    },
+    {
+        "entity_id": "table:incident_episode_state",
+        "entity_type": "Service",
+        "canonical_name": "public.incident_episode_state",
+        "description": "Stores grouped NOC Incident Episodes lifecycle (OPEN -> ACKNOWLEDGED -> RESOLVED) and investigation notes.",
+    },
+    # Operational Runbooks
+    {
+        "entity_id": "runbook:p1_sip_trunk_failover",
+        "entity_type": "Service",
+        "canonical_name": "SOP P1: SIP Trunk Failover & Carrier Escalation",
+        "description": "1) Verify carrier share in 02. Carriers & 06. Logs & Traces; 2) Shift outbound routing to healthy backup carrier; 3) Acknowledge incident in 07. Incidents; 4) Escalate SIP trace to carrier NOC.",
+    },
+    {
+        "entity_id": "runbook:p2_pacing_throttle",
+        "entity_type": "Service",
+        "canonical_name": "SOP P2: Campaign Dialing Pacing Throttle",
+        "description": "1) Identify bursting campaign in 04. Campaigns; 2) Lower auto-dialer CPS pacing or pause non-priority campaign; 3) Monitor 429_TOO_MANY_REQUESTS drop across next 15m bucket.",
+    },
+    {
+        "entity_id": "runbook:p1_pbx_outage",
+        "entity_type": "Service",
+        "canonical_name": "SOP P1: PBX / Dialer Traffic Drop Recovery",
+        "description": "Triggered when calls_total <= 15 during business hours (baseline mean >= 50). Inspect PBX service, Redis consumer lag, and PostgreSQL connectivity in 10. System Health.",
+    },
+]
+
+SCC_CANONICAL_RELATIONSHIPS: list[tuple[str, str, str, dict[str, Any]]] = [
+    # SIP errors affecting carriers
+    ("AFFECTS", "error:503_CONGESTION", "carrier:VIETTEL", {"evidence": "Canonical SIP technical error monitored per carrier"}),
+    ("AFFECTS", "error:503_CONGESTION", "carrier:VNPT", {"evidence": "Canonical SIP technical error monitored per carrier"}),
+    ("AFFECTS", "error:503_CONGESTION", "carrier:MOBIFONE", {"evidence": "Canonical SIP technical error monitored per carrier"}),
+    ("AFFECTS", "error:500_SERVER_ERROR", "carrier:VIETTEL", {"evidence": "Upstream SBC/switch error monitored per carrier"}),
+    ("AFFECTS", "error:500_SERVER_ERROR", "carrier:VNPT", {"evidence": "Upstream SBC/switch error monitored per carrier"}),
+    ("AFFECTS", "error:504_GATEWAY_TIMEOUT", "carrier:VNPT", {"evidence": "Gateway timeout monitored per carrier"}),
+    ("AFFECTS", "error:504_GATEWAY_TIMEOUT", "carrier:MOBIFONE", {"evidence": "Gateway timeout monitored per carrier"}),
+    ("AFFECTS", "error:408_REQUEST_TIMEOUT", "carrier:VIETTEL", {"evidence": "SIP request timeout monitored per carrier"}),
+    ("AFFECTS", "error:408_REQUEST_TIMEOUT", "carrier:MOBIFONE", {"evidence": "SIP request timeout monitored per carrier"}),
+    ("AFFECTS", "error:429_TOO_MANY_REQUESTS", "carrier:VIETTEL", {"evidence": "CPS rate limiting during campaign bursts"}),
+    ("AFFECTS", "error:429_TOO_MANY_REQUESTS", "carrier:VNPT", {"evidence": "CPS rate limiting during campaign bursts"}),
+    # Runbooks resolving errors
+    ("RESOLVES", "runbook:p1_sip_trunk_failover", "error:503_CONGESTION", {"sop": "P1 Carrier Trunk Failover"}),
+    ("RESOLVES", "runbook:p1_sip_trunk_failover", "error:500_SERVER_ERROR", {"sop": "P1 Carrier Trunk Failover"}),
+    ("RESOLVES", "runbook:p1_sip_trunk_failover", "error:504_GATEWAY_TIMEOUT", {"sop": "P1 Carrier Trunk Failover"}),
+    ("RESOLVES", "runbook:p1_sip_trunk_failover", "error:408_REQUEST_TIMEOUT", {"sop": "P1 Carrier Trunk Failover"}),
+    ("RESOLVES", "runbook:p2_pacing_throttle", "error:429_TOO_MANY_REQUESTS", {"sop": "P2 Dialer Pacing Control"}),
+    # Pipeline data lineage
+    ("CONNECTS_TO", "service:scc_producer", "service:redis_stream", {"mode": "PRODUCER_MODE=redis_only"}),
+    ("CONNECTS_TO", "service:redis_stream", "service:stream_consumer_worker", {"mode": "XREADGROUP + DLQ"}),
+    ("GENERATES", "service:stream_consumer_worker", "table:call_timeseries", {"granularity": "15m SQL official baseline"}),
+    ("GENERATES", "service:stream_consumer_worker", "table:call_timeseries_error_detail", {"granularity": "15m carrier x error_code"}),
+    ("DEPENDS_ON", "service:early_detection_shadow", "service:stream_consumer_worker", {"mode": "SHADOW_ONLY 1m/5m/15m + AD2 + HST"}),
+    ("DEPENDS_ON", "service:fastapi_v2", "table:call_timeseries", {"role": "Official baseline API"}),
+    ("DEPENDS_ON", "service:fastapi_v2", "table:incident_episode_state", {"role": "Incident Episodes lifecycle"}),
+    ("ASSOCIATED_WITH", "error:503_CONGESTION", "table:call_timeseries_error_detail", {"role": "Error breakdown source"}),
+    ("ASSOCIATED_WITH", "error:408_REQUEST_TIMEOUT", "table:call_timeseries_error_detail", {"role": "Error breakdown source"}),
+    ("ASSOCIATED_WITH", "error:429_TOO_MANY_REQUESTS", "table:call_timeseries_error_detail", {"role": "Error breakdown source"}),
+]
+
+
+def ingest_local_store(store_path: Path, doc_roots: list[Path]) -> dict[str, int]:
+    store = JsonKnowledgeStore(store_path)
+    docs_count = 0
+    chunks_count = 0
+    for root in doc_roots:
+        if not root.exists():
+            continue
+        for doc, chunks in ingest_directory(root):
+            if Path(doc.source_uri).name in EXCLUDED_FILENAMES:
+                continue
+            entities = []
+            rels = []
+            for chunk in chunks:
+                chunk_entities = extract_entities(chunk)
+                entities.extend(chunk_entities)
+                rels.extend(extract_supported_relationships(chunk, chunk_entities))
+            store.upsert(doc, chunks, entities, rels)
+            docs_count += 1
+            chunks_count += len(chunks)
+    return {"documents": len(store.documents), "chunks": len(store.chunks), "ingested_docs": docs_count, "ingested_chunks": chunks_count}
+
+
+def populate_neo4j(retries: int = 12, delay_seconds: float = 2.0) -> dict[str, Any]:
+    adapter = init_graph_adapter()
+    if adapter is None:
+        return {"status": "SKIPPED", "reason": "Neo4j not configured in environment"}
+
+    last_error = ""
+    for attempt in range(1, retries + 1):
+        try:
+            conn = adapter.verify_connectivity()
+            if conn.get("ok"):
+                break
+        except Exception as exc:
+            last_error = str(exc)
+            if attempt < retries:
+                time.sleep(delay_seconds)
+    else:
+        return {"status": "BLOCKED", "reason": f"Neo4j unreachable after {retries} retries: {last_error}"}
+
+    adapter.apply_schema()
+    for doc in SCC_CANONICAL_DOCUMENTS:
+        adapter.upsert_node("Document", "document_id", doc["document_id"], doc)
+
+    for entity in SCC_CANONICAL_ENTITIES:
+        adapter.upsert_node("KnowledgeEntity", "entity_id", entity["entity_id"], {
+            **entity,
+            "verification_status": "verified",
+            "corpus_namespace": "scc-operational-v2",
+        })
+        doc_id = "doc:scc_noc_runbooks_v2" if entity["entity_id"].startswith(("error:", "runbook:", "table:")) else "doc:scc_operational_catalog_v2"
+        adapter.query(
+            "MATCH (n:KnowledgeEntity {entity_id: $entity_id}), (d:Document {document_id: $doc_id}) "
+            "MERGE (n)-[:DOCUMENTED_IN]->(d)",
+            {"entity_id": entity["entity_id"], "doc_id": doc_id},
+        )
+
+    rel_count = 0
+    for rel_type, subject_id, object_id, props in SCC_CANONICAL_RELATIONSHIPS:
+        adapter.upsert_relationship(
+            rel_type,
+            subject_id,
+            object_id,
+            {**props, "verification_status": "verified", "corpus_namespace": "scc-operational-v2"},
+        )
+        rel_count += 1
+
+    adapter.close()
+    return {
+        "status": "CONNECTED_AND_POPULATED",
+        "transport": getattr(adapter, "transport_name", "unknown"),
+        "documents": len(SCC_CANONICAL_DOCUMENTS),
+        "entities": len(SCC_CANONICAL_ENTITIES),
+        "relationships": rel_count,
+    }
+
+
+def main() -> int:
+    store_path = Path(os.getenv("KNOWLEDGE_LOCAL_STORE", ".data/knowledge.json"))
+    raw_roots = os.getenv("KNOWLEDGE_INGEST_DIRS", "docs,/workspace/scc-docs")
+    roots = [Path(p.strip()) for p in raw_roots.split(",") if p.strip()]
+    local_summary = ingest_local_store(store_path, roots)
+    graph_summary = populate_neo4j(
+        retries=int(os.getenv("NEO4J_BOOTSTRAP_RETRIES", "15")),
+        delay_seconds=float(os.getenv("NEO4J_BOOTSTRAP_DELAY", "2.0")),
+    )
+    print(json.dumps({"local_store": local_summary, "neo4j_graph": graph_summary}, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

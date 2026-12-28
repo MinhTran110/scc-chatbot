@@ -50,8 +50,13 @@ class Neo4jQueryApiError(RuntimeError):
 
 
 class Neo4jQueryApiAdapter:
+    transport_name = "query_api"
+
     def __init__(self, config: QueryApiConfig):
         self.config = config
+
+    def query(self, statement: str, parameters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        return self._request(statement, parameters)
 
     def _request(self, statement: str, parameters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         payload = json.dumps({"statement": statement, "parameters": parameters or {}}).encode("utf-8")

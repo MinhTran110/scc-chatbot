@@ -1,0 +1,58 @@
+# LiteLLM Multi-Model Proxy Configuration for SCC Observability AI Assistant
+#
+# Usage:
+#   Set ONE (or more) provider keys in your .env file, plus LITELLM_MASTER_KEY:
+#     - GEMINI_API_KEY=...        (Google Gemini 2.5 Flash — recommended fast & cheap)
+#     - OPENAI_API_KEY=...        (OpenAI GPT-4o-mini)
+#     - OLLAMA_API_BASE=http://host.docker.internal:11434  (100% Free Local LLM)
+#
+# All models below can be invoked through the unified alias `scc-assistant`
+# (or directly by their specific alias).
+
+model_list:
+  # Primary alias used by scc-chatbot backend (LITELLM_MODEL=scc-assistant)
+  - model_name: scc-assistant
+    litellm_params:
+      model: gemini/gemini-2.5-flash
+      api_key: os.environ/GEMINI_API_KEY
+    model_info:
+      description: "Primary fast grounded reasoning model (Google Gemini 2.5 Flash)"
+
+  # Automatic fallback under the same alias if OpenAI key is provided
+  - model_name: scc-assistant
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      description: "Secondary grounded reasoning model (OpenAI GPT-4o-mini)"
+
+  # Direct aliases if you want to pin a specific provider via LITELLM_MODEL
+  - model_name: gemini-flash
+    litellm_params:
+      model: gemini/gemini-2.5-flash
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+
+  # Local offline LLM via Ollama (run `ollama pull qwen2.5:7b` on host)
+  - model_name: ollama-local
+    litellm_params:
+      model: ollama_chat/qwen2.5:7b
+      api_base: os.environ/OLLAMA_API_BASE
+
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 1
+  timeout: 30
+  allowed_fails: 2
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 30
+  set_verbose: false
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

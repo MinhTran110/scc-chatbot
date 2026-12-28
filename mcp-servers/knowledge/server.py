@@ -14,7 +14,8 @@ from typing import Any
 
 from .storage import JsonKnowledgeStore
 from .tools.search_knowledge import search_knowledge
-from .neo4j_query_api import Neo4jQueryApiAdapter, QueryApiConfig
+from .neo4j_adapter import Neo4jAdapter, Neo4jConfig
+from .neo4j_query_api import Neo4jQueryApiAdapter, Neo4jQueryApiError, QueryApiConfig
 from .tools.graph_knowledge import get_entity_details, get_entity_relationships, get_subgraph
 
 
@@ -73,6 +74,8 @@ def handle_message(message: dict[str, Any], store: JsonKnowledgeStore, graph: Ne
                 result = get_subgraph(graph, arguments.get("entity_id"), arguments.get("max_hops", 2), arguments.get("limit", 50))
         except (TypeError, ValueError) as exc:
             return error_response(request_id, -32602, str(exc))
+        except (RuntimeError, Neo4jQueryApiError, OSError, Exception) as exc:
+            return error_response(request_id, -32000, f"graph_unavailable: {exc}")
         return {"jsonrpc": "2.0", "id": request_id, "result": {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}], "structuredContent": result}}
     if request_id is None:
         return None
@@ -83,12 +86,29 @@ def error_response(request_id: Any, code: int, message: str) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
 
 
+def init_graph_adapter() -> Any | None:
+    """Initialize Neo4j via Bolt (local Docker / self-hosted) or HTTPS Query API v2 (Aura)."""
+    transport = (os.getenv("KNOWLEDGE_NEO4J_TRANSPORT") or "auto").strip().lower()
+    uri = (os.getenv("KNOWLEDGE_NEO4J_URI") or os.getenv("NEO4J_URI") or "").strip()
+    query_api_url = (os.getenv("KNOWLEDGE_NEO4J_QUERY_API_URL") or os.getenv("NEO4J_QUERY_API_URL") or "").strip()
+
+    use_bolt = transport == "bolt" or (
+        transport == "auto" and not query_api_url and uri.startswith(("bolt://", "bolt+s://", "bolt+ssc://", "neo4j://"))
+    )
+    if use_bolt:
+        try:
+            return Neo4jAdapter(Neo4jConfig.from_env())
+        except (ValueError, RuntimeError):
+            return None
+    try:
+        return Neo4jQueryApiAdapter(QueryApiConfig.from_env())
+    except ValueError:
+        return None
+
+
 def main() -> None:
     store = JsonKnowledgeStore(Path(os.getenv("KNOWLEDGE_LOCAL_STORE", ".data/knowledge.json")))
-    try:
-        graph = Neo4jQueryApiAdapter(QueryApiConfig.from_env())
-    except ValueError:
-        graph = None
+    graph = init_graph_adapter()
     for line in sys.stdin:
         if not line.strip():
             continue

@@ -1,13 +1,15 @@
 import type { KnowledgeMcpClient, McpResponse } from "../mcp/client.js";
+import { appConfig } from "../config/app.js";
 import { generateAnswer, streamAnswer } from "../services/llm.js";
+import { fetchLiveSccMetrics, type PageContext } from "../services/scc-metrics.js";
 
 export type Evidence = Record<string, unknown>;
 export type GroundedAnswer = { answer: string; evidence: Evidence[]; provenance: Evidence[]; limitations: string[] };
 
 export interface RetrievalFirstOrchestrator {
-  answer(message: string, history?: Array<{ role: string; content: string }>): Promise<GroundedAnswer>;
-  prepare(message: string): Promise<{ context: string; evidence: Evidence[]; provenance: Evidence[]; limitations: string[] }>;
-  stream(message: string, history?: Array<{ role: string; content: string }>): Promise<{ stream: AsyncGenerator<string>; evidence: Evidence[]; provenance: Evidence[]; limitations: string[] }>;
+  answer(message: string, history?: Array<{ role: string; content: string }>, pageContext?: PageContext): Promise<GroundedAnswer>;
+  prepare(message: string, pageContext?: PageContext): Promise<{ context: string; evidence: Evidence[]; provenance: Evidence[]; limitations: string[] }>;
+  stream(message: string, history?: Array<{ role: string; content: string }>, pageContext?: PageContext): Promise<{ stream: AsyncGenerator<string>; evidence: Evidence[]; provenance: Evidence[]; limitations: string[] }>;
 }
 
 function extractToolResult(response: McpResponse): Record<string, any> {
@@ -17,16 +19,28 @@ function extractToolResult(response: McpResponse): Record<string, any> {
   return structured;
 }
 
-function candidateEntityIds(message: string): string[] {
+function candidateEntityIds(message: string, pageContext?: PageContext): string[] {
   const ids = new Set<string>();
-  for (const match of message.matchAll(/\b(?:[45]\d\d(?:_[A-Z]+)+|[A-Z][A-Z0-9]+_ERROR)\b/g)) {
+  const combined = [
+    message,
+    pageContext?.errorCode && pageContext.errorCode !== "All" ? pageContext.errorCode : "",
+    pageContext?.carrier && pageContext.carrier !== "All" ? pageContext.carrier : "",
+    pageContext?.summary ?? "",
+  ].join(" ");
+  for (const match of combined.matchAll(/\b(?:[45]\d\d(?:_[A-Z]+)+|[A-Z][A-Z0-9]+_ERROR)\b/g)) {
     ids.add(`error:${match[0]}`);
   }
-  for (const match of message.matchAll(/\b(?:VIETTEL|VNPT|MOBIFONE|FPT)\b/gi)) {
+  for (const match of combined.matchAll(/\b(?:VIETTEL|VNPT|MOBIFONE|FPT)\b/gi)) {
     ids.add(`carrier:${match[0].toUpperCase()}`);
   }
-  for (const match of message.matchAll(/\b(?:error|carrier):[A-Za-z0-9_.-]+/gi)) {
-    ids.add(match[0].toLowerCase().replace(/^error:(.*)$/, (_, value) => `error:${value.toUpperCase()}`));
+  for (const match of combined.matchAll(/\b(?:error|carrier|service|table|runbook):[A-Za-z0-9_.-]+/gi)) {
+    const normalized = match[0].toLowerCase().replace(/^error:(.*)$/, (_, value) => `error:${value.toUpperCase()}`).replace(/^carrier:(.*)$/, (_, value) => `carrier:${value.toUpperCase()}`);
+    ids.add(normalized);
+  }
+  if (ids.size === 0 && pageContext) {
+    if (/\b(?:redis|worker|producer|pipeline|luồng)\b/i.test(message)) ids.add("service:stream_consumer_worker");
+    if (/\b(?:shadow|hst|adwin|ad2|drift|early)\b/i.test(message)) ids.add("service:early_detection_shadow");
+    if (/\b(?:failover|sop|runbook|xử lý|sự cố|incident)\b/i.test(message)) ids.add("runbook:p1_sip_trunk_failover");
   }
   return [...ids].slice(0, 3);
 }
@@ -35,47 +49,90 @@ function graphEvidence(result: Record<string, any>, entityId: string): Evidence[
   const data = result.data ?? {};
   const entity = data.entity;
   if (!entity) return [];
+  const source = String(result.provenance?.[0]?.source ?? "neo4j_aura");
+  const desc = entity.description ? `${entity.description}${entity.sop_summary ? ` | SOP: ${entity.sop_summary}` : ""}` : JSON.stringify(entity);
   return [{
-    source: "neo4j_aura",
+    source,
+    source_uri: source,
     retrieval: "graph",
     entity_id: entityId,
+    title: `${entity.canonical_name ?? entityId} (${entity.entity_type ?? "Entity"})`,
+    excerpt: desc,
     entity,
     document_ids: result.evidence?.[0]?.document_ids ?? [],
+    status: String(entity.verification_status ?? "verified"),
   }];
 }
 
+function formatRelationshipExcerpt(entityId: string, rows: Array<Record<string, any>>): string {
+  return rows
+    .slice(0, 8)
+    .map((r) => `${entityId} -[${r.relationship_type}]-> ${r.other_id}${r.relationship?.sop ? ` (${r.relationship.sop})` : r.relationship?.mode ? ` (${r.relationship.mode})` : ""}`)
+    .join(" | ");
+}
+
 export function createRetrievalFirstOrchestrator(client: KnowledgeMcpClient, answerGenerator = generateAnswer): RetrievalFirstOrchestrator {
-  async function prepare(message: string) {
+  async function prepare(message: string, pageContext?: PageContext) {
     const response = await client.callTool("search_knowledge", { query: message, limit: 8 });
     const result = extractToolResult(response);
     const evidence = Array.isArray(result.evidence) ? result.evidence : [];
     const provenance = Array.isArray(result.provenance) ? result.provenance : [];
-    const limitations = Array.isArray(result.limitations) ? result.limitations : [];
+    const limitations = Array.isArray(result.limitations) ? [...result.limitations] : [];
     const graphEvidenceItems: Evidence[] = [];
     const graphProvenance: Evidence[] = [];
-    for (const entityId of candidateEntityIds(message)) {
+
+    for (const entityId of candidateEntityIds(message, pageContext)) {
       try {
         const graphResult = extractToolResult(await client.callTool("get_entity_details", { entity_id: entityId }));
         graphEvidenceItems.push(...graphEvidence(graphResult, entityId));
         if (Array.isArray(graphResult.provenance)) graphProvenance.push(...graphResult.provenance);
         for (const [tool, args, key] of [["get_entity_relationships", { entity_id: entityId, limit: 20 }, "relationships"], ["get_subgraph", { entity_id: entityId, max_hops: 2, limit: 20 }, "paths"]] as const) {
           const graphPart = extractToolResult(await client.callTool(tool, args));
-          if (Array.isArray(graphPart.data?.[key]) && graphPart.data[key].length) graphEvidenceItems.push({ source: "neo4j_aura", retrieval: tool, entity_id: entityId, [key]: graphPart.data[key] });
+          if (Array.isArray(graphPart.data?.[key]) && graphPart.data[key].length) {
+            const source = String(graphPart.provenance?.[0]?.source ?? "neo4j_aura");
+            graphEvidenceItems.push({
+              source,
+              source_uri: source,
+              retrieval: tool,
+              entity_id: entityId,
+              title: tool === "get_entity_relationships" ? `Graph Relationships: ${entityId}` : `Graph Subgraph (${graphPart.data.max_hops ?? 2} hops): ${entityId}`,
+              excerpt: tool === "get_entity_relationships" ? formatRelationshipExcerpt(entityId, graphPart.data[key]) : `${graphPart.data[key].length} bounded graph paths connected to ${entityId}`,
+              [key]: graphPart.data[key],
+              status: "graph-verified",
+            });
+          }
           if (Array.isArray(graphPart.provenance)) graphProvenance.push(...graphPart.provenance);
         }
-      } catch { limitations.push(`graph_lookup_unavailable:${entityId}`); }
+      } catch {
+        limitations.push(`graph_lookup_unavailable:${entityId}`);
+      }
     }
-    const allEvidence = [...evidence, ...graphEvidenceItems];
-    const allProvenance = [...provenance, ...graphProvenance];
-    const context = allEvidence.length ? allEvidence.map((item: any, index) => `[Evidence ${index + 1}] ${item.title ?? item.entity_id ?? ""}\n${item.excerpt ?? JSON.stringify(item.entity ?? item)}\nSource: ${item.source_uri ?? item.chunk_id ?? item.source ?? "unknown"}`).join("\n\n") : "No approved knowledge evidence was found.";
+
+    const liveBundle = await fetchLiveSccMetrics(appConfig.sccApiBaseUrl, pageContext);
+    limitations.push(...liveBundle.limitations);
+    if (!appConfig.litellmApiKey && appConfig.llmFallbackRetrievalOnly) {
+      limitations.push("llm_synthesis_unavailable:showing_grounded_retrieval_only");
+    }
+
+    const allEvidence = [...liveBundle.evidence, ...evidence, ...graphEvidenceItems];
+    const allProvenance = [...liveBundle.provenance, ...provenance, ...graphProvenance];
+    const uiContextLine = pageContext?.page
+      ? `Active UI Screen: ${pageContext.page}${pageContext.range ? ` | Range=${pageContext.range}` : ""}${pageContext.carrier && pageContext.carrier !== "All" ? ` | Carrier=${pageContext.carrier}` : ""}${pageContext.errorCode && pageContext.errorCode !== "All" ? ` | Error=${pageContext.errorCode}` : ""}${pageContext.summary ? ` | Focus=${pageContext.summary}` : ""}\n\n`
+      : "";
+    const context = uiContextLine + (allEvidence.length
+      ? allEvidence.map((item: any, index) => `[Evidence ${index + 1}] ${item.title ?? item.entity_id ?? ""}\n${item.excerpt ?? JSON.stringify(item.entity ?? item)}\nSource: ${item.source_uri ?? item.chunk_id ?? item.source ?? "unknown"}`).join("\n\n")
+      : "No approved knowledge evidence was found.");
     return { context, evidence: allEvidence, provenance: allProvenance, limitations };
   }
   return {
-    async answer(message: string, history = []): Promise<GroundedAnswer> {
-      const prepared = await prepare(message);
+    async answer(message: string, history = [], pageContext?: PageContext): Promise<GroundedAnswer> {
+      const prepared = await prepare(message, pageContext);
       return { answer: await answerGenerator(message, prepared.context, history), evidence: prepared.evidence, provenance: prepared.provenance, limitations: prepared.limitations };
     },
     prepare,
-    async stream(message, history = []) { const prepared = await prepare(message); return { ...prepared, stream: streamAnswer(message, prepared.context, history) }; },
+    async stream(message, history = [], pageContext?: PageContext) {
+      const prepared = await prepare(message, pageContext);
+      return { ...prepared, stream: streamAnswer(message, prepared.context, history) };
+    },
   };
 }
