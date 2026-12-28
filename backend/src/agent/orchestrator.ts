@@ -39,7 +39,9 @@ function candidateEntityIds(message: string, pageContext?: PageContext): string[
   }
   if (ids.size === 0 && pageContext) {
     if (/\b(?:redis|worker|producer|pipeline|luồng)\b/i.test(message)) ids.add("service:stream_consumer_worker");
-    if (/\b(?:shadow|hst|adwin|ad2|drift|early)\b/i.test(message)) ids.add("service:early_detection_shadow");
+    if (/\b(?:shadow|hst|adwin|ad2|drift|early|1m|5m|15m)\b/i.test(message)) ids.add("service:early_detection_shadow");
+    if (/\b(?:campaign|chiến dịch|target|mục tiêu)\b/i.test(message)) ids.add("service:campaigns_manager");
+    if (/\b(?:quality|dlq|rebuild|reconcil|chất lượng)\b/i.test(message)) ids.add("service:data_quality_guard");
     if (/\b(?:failover|sop|runbook|xử lý|sự cố|incident)\b/i.test(message)) ids.add("runbook:p1_sip_trunk_failover");
   }
   return [...ids].slice(0, 3);
@@ -73,7 +75,8 @@ function formatRelationshipExcerpt(entityId: string, rows: Array<Record<string, 
 
 export function createRetrievalFirstOrchestrator(client: KnowledgeMcpClient, answerGenerator = generateAnswer): RetrievalFirstOrchestrator {
   async function prepare(message: string, pageContext?: PageContext) {
-    const response = await client.callTool("search_knowledge", { query: message, limit: 8 });
+    const docLimit = pageContext ? 5 : 8;
+    const response = await client.callTool("search_knowledge", { query: message, limit: docLimit });
     const result = extractToolResult(response);
     const evidence = Array.isArray(result.evidence) ? result.evidence : [];
     const provenance = Array.isArray(result.provenance) ? result.provenance : [];
@@ -108,7 +111,7 @@ export function createRetrievalFirstOrchestrator(client: KnowledgeMcpClient, ans
       }
     }
 
-    const liveBundle = await fetchLiveSccMetrics(appConfig.sccApiBaseUrl, pageContext);
+    const liveBundle = await fetchLiveSccMetrics(appConfig.sccApiBaseUrl, pageContext, message);
     limitations.push(...liveBundle.limitations);
     if (!appConfig.litellmApiKey && appConfig.llmFallbackRetrievalOnly) {
       limitations.push("llm_synthesis_unavailable:showing_grounded_retrieval_only");

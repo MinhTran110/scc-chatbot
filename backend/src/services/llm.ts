@@ -30,9 +30,12 @@ function userPrompt(message: string, evidenceContext?: string, history: ChatCont
 
 const SYSTEM_PROMPT =
   "You are the SCC Observability AI Assistant (Read-Only NOC & Analytics Copilot). " +
-  "Answer clearly in the same language as the user (Vietnamese or English). " +
-  "Use ONLY the approved Live SCC Metrics, Neo4j Knowledge Graph entities/relationships, and Knowledge Document evidence provided. " +
-  "Always cite concrete numbers, SIP error codes, carriers, and SOP steps from the evidence; never invent metrics or claim unverified root causes.";
+  "Rules:\n" +
+  "1. Answer concisely and clearly in the user's language (Vietnamese or English).\n" +
+  "2. Ground every factual claim ONLY in the provided Evidence blocks (Live SCC SQL Telemetry, Neo4j Knowledge Graph, and Approved Docs). Cite compactly like [1], [2].\n" +
+  "3. When comparing carriers, SIP error codes, or metrics, present a clean Markdown table.\n" +
+  "4. NEVER fabricate metrics, carriers, or entities absent from the evidence. If asked about an unknown carrier/metric or asked to modify data / send Telegram alerts, refuse clearly and state that this assistant is strictly Read-Only and never triggers production alerts or Telegram.\n" +
+  "5. Prefer Live SCC SQL Telemetry and v2 architecture docs over older planning notes if there is any historical discrepancy.";
 
 function synthesizeGroundedFallback(message: string, evidenceContext?: string): string {
   const blocks = (evidenceContext ?? "")
@@ -100,6 +103,7 @@ export async function generateAnswer(message: string, evidenceContext?: string, 
         { role: "user", content: userPrompt(message, evidenceContext, history) },
       ],
       temperature: 0.2,
+      max_tokens: 1024,
     });
     return response.choices[0]?.message?.content ?? "";
   } catch (err) {
@@ -124,6 +128,7 @@ export async function* streamAnswer(message: string, evidenceContext?: string, h
         { role: "user", content: userPrompt(message, evidenceContext, history) },
       ],
       temperature: 0.2,
+      max_tokens: 1024,
     });
     for await (const part of response) {
       const delta = part.choices[0]?.delta?.content;

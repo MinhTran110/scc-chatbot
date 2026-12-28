@@ -39,6 +39,7 @@ export async function probeSccApi(baseUrl: string): Promise<{ configured: boolea
 export async function fetchLiveSccMetrics(
   baseUrl: string,
   pageContext?: PageContext,
+  message = "",
 ): Promise<LiveEvidenceBundle> {
   if (!baseUrl) return { evidence: [], provenance: [], limitations: [] };
   const root = baseUrl.replace(/\/$/, "");
@@ -49,11 +50,18 @@ export async function fetchLiveSccMetrics(
   if (pageContext?.carrier && pageContext.carrier !== "All") qs.set("carrier", pageContext.carrier);
   if (pageContext?.errorCode && pageContext.errorCode !== "All") qs.set("error_code", pageContext.errorCode);
 
-  const [summary, incidents, carriers, errors] = await Promise.all([
+  const wantMl = /\b(?:ml|hst|adwin|ad2|drift|shadow|early|1m|5m|15m|precision|model|mô hình|sớm)\b/i.test(message) || pageContext?.page === "ml-drift";
+  const wantCampaigns = /\b(?:campaign|chiến dịch|target|mục tiêu|reconcil|đối soát)\b/i.test(message) || pageContext?.page === "campaigns";
+  const wantDq = /\b(?:quality|chất lượng|dlq|rebuild|reconcil|duplicate|missing|late|freshness|worker|redis|queue)\b/i.test(message) || pageContext?.page === "data-quality" || pageContext?.page === "system-health";
+
+  const [summary, incidents, carriers, errors, mlShadow, campaignsPayload, dq] = await Promise.all([
     fetchJson(`${root}/api/v1/operations/summary?${qs}`),
     fetchJson(`${root}/api/v1/incidents?${qs}&limit=5`),
     fetchJson(`${root}/api/v1/carriers/observations?${qs}`),
     fetchJson(`${root}/api/v1/errors/breakdown?${qs}`),
+    wantMl ? fetchJson(`${root}/api/v1/ml/detectors`) : Promise.resolve(null),
+    wantCampaigns ? fetchJson(`${root}/api/v1/campaigns`) : Promise.resolve(null),
+    wantDq ? fetchJson(`${root}/api/v1/data-quality`) : Promise.resolve(null),
   ]);
 
   if (!summary && !incidents && !carriers) {
@@ -146,6 +154,82 @@ export async function fetchLiveSccMetrics(
     provenance.push({
       source: "scc_live_api",
       source_uri: `/api/v1/errors/breakdown?${qs}`,
+      retrieval: "live_metrics_read_only",
+      status: "live-canonical-sql",
+    });
+  }
+
+  if (mlShadow) {
+    const early = mlShadow.early_shadow ?? {};
+    const rev = mlShadow.live_review_summary ?? {};
+    const detectors = Array.isArray(mlShadow.detectors)
+      ? mlShadow.detectors.map((d: any) => `${d.name} [${d.mode}/${d.status}]: volume=${d.detection_volume ?? 0}${d.live_reviewed?.live_precision != null ? `, live_precision=${Math.round(d.live_reviewed.live_precision * 100)}%` : ""}`).join(" | ")
+      : "";
+    const excerpt = [
+      `Governance: PostgreSQL SQL baseline is official; HST, AD2, ADWIN & Early 1m/5m/15m are strictly SHADOW_ONLY (no production auto-alerting).`,
+      `Early Shadow (1m/5m/15m): states=${early.state_count ?? early.states ?? "live"}, alerts=${early.alert_count ?? early.alerts ?? "live"}.`,
+      `Live NOC Reviews: reviewed=${rev.reviewed ?? 0}, confirmed=${rev.confirmed ?? 0}, false_positive=${rev.false_positive ?? 0}, live_precision=${rev.live_precision != null ? `${Math.round(rev.live_precision * 100)}%` : "N/A"}.`,
+      detectors ? `Detectors: ${detectors}` : "",
+    ].filter(Boolean).join(" ");
+    evidence.push({
+      chunk_id: "live:ml-detectors",
+      title: "Live Shadow ML, Early Warning (1m/5m/15m) & Drift Status",
+      source: "scc_live_api",
+      source_uri: "/api/v1/ml/detectors",
+      retrieval: "live_metrics_read_only",
+      excerpt,
+      status: "live-shadow-only",
+    });
+    provenance.push({
+      source: "scc_live_api",
+      source_uri: "/api/v1/ml/detectors",
+      retrieval: "live_metrics_read_only",
+      status: "live-shadow-only",
+    });
+  }
+
+  const campaignList = Array.isArray(campaignsPayload) ? campaignsPayload : Array.isArray(campaignsPayload?.campaigns) ? campaignsPayload.campaigns : [];
+  if (campaignList.length > 0) {
+    const lines = campaignList.slice(0, 6).map(
+      (c: any) => `#${c.campaign_id} ${c.campaign_name ?? c.name} [${c.status}]: targets=${c.targets_done ?? 0}/${c.targets_total ?? 0} (${Number(c.target_completion_pct ?? 0).toFixed(0)}%), calls=${Number(c.calls_total ?? 0).toLocaleString()}, ASR=${Number(c.asr_pct ?? 0).toFixed(1)}%, fail=${Number(c.failure_rate_pct ?? 0).toFixed(2)}%`,
+    );
+    evidence.push({
+      chunk_id: "live:campaigns",
+      title: `Live Outbound Campaigns (${campaignList.length})`,
+      source: "scc_live_api",
+      source_uri: "/api/v1/campaigns",
+      retrieval: "live_metrics_read_only",
+      excerpt: lines.join(" | "),
+      status: "live-canonical-sql",
+    });
+    provenance.push({
+      source: "scc_live_api",
+      source_uri: "/api/v1/campaigns",
+      retrieval: "live_metrics_read_only",
+      status: "live-canonical-sql",
+    });
+  }
+
+  if (dq) {
+    const rec = dq.reconciliation ?? {};
+    const rb = dq.rebuild_queue ?? {};
+    const excerpt = [
+      `Reconciliation: status=${rec.status ?? "unknown"}, raw_records=${Number(dq.raw_records ?? 0).toLocaleString()}, event_records=${Number(dq.event_records ?? 0).toLocaleString()}, missing=${dq.missing_records ?? 0}, mismatches=${rec.mismatch_count ?? 0}, provenance_coverage=${dq.provenance_coverage_pct ?? 100}%.`,
+      `Redis DLQ (scc_call_stream:dlq): ${Number(dq.dlq_quarantined_records ?? 0).toLocaleString()} quarantined records.`,
+      `Aggregate Rebuild Queue: completed=${rb.completed ?? 0}, pending=${rb.pending ?? 0}, failed=${rb.failed ?? 0}. Imputed buckets: ${dq.imputed_buckets ?? 0}/${dq.total_buckets ?? 0}.`,
+    ].join(" ");
+    evidence.push({
+      chunk_id: "live:data-quality",
+      title: "Live Data Quality, Reconciliation & DLQ Status",
+      source: "scc_live_api",
+      source_uri: "/api/v1/data-quality",
+      retrieval: "live_metrics_read_only",
+      excerpt,
+      status: "live-canonical-sql",
+    });
+    provenance.push({
+      source: "scc_live_api",
+      source_uri: "/api/v1/data-quality",
       retrieval: "live_metrics_read_only",
       status: "live-canonical-sql",
     });

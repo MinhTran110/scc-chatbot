@@ -10,6 +10,7 @@ Populates:
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import os
 import sys
@@ -23,6 +24,8 @@ from .server import init_graph_adapter
 from .storage import JsonKnowledgeStore
 
 EXCLUDED_FILENAMES = {"golden_questions.json"}
+EXCLUDED_SUFFIXES = {".json"}
+HIGH_AUTHORITY_URIS = {"README.md", "SYSTEM_CHANGE_REPORT.md", "docs/CANONICAL_ROADMAP.md"}
 
 SCC_CANONICAL_DOCUMENTS: list[dict[str, Any]] = [
     {
@@ -132,13 +135,25 @@ SCC_CANONICAL_ENTITIES: list[dict[str, Any]] = [
         "entity_id": "service:early_detection_shadow",
         "entity_type": "Service",
         "canonical_name": "Early Detection & Adaptive Shadow (1m/5m/15m, AD2, HST, ADWIN)",
-        "description": "SHADOW_ONLY intelligence layer computing 1m/5m/15m early warnings, leak-free prequential AD2_DYNAMIC, prequential HST_RUNTIME_SHADOW, and ADWIN drift.",
+        "description": "SHADOW_ONLY intelligence layer computing 1m/5m/15m early warnings, leak-free prequential AD2_DYNAMIC, prequential HST_RUNTIME_SHADOW, ADWIN drift, and live NOC reviewed precision.",
+    },
+    {
+        "entity_id": "service:campaigns_manager",
+        "entity_type": "Service",
+        "canonical_name": "Outbound Campaigns & Auto Target Reconciliation",
+        "description": "CRUD registry for public.campaigns and automatic target progress reconciliation from public.calls into public.campaign_targets via POST /api/v1/campaigns/reconcile-targets.",
+    },
+    {
+        "entity_id": "service:data_quality_guard",
+        "entity_type": "Service",
+        "canonical_name": "Data Quality, Reconciliation & Self-Healing Queue",
+        "description": "Continuously verifies Raw CDR <-> Call Events <-> 15m Call Timeseries parity, monitors Redis Dead-Letter Queue (scc_call_stream:dlq), and drains aggregate_rebuild_queue.",
     },
     {
         "entity_id": "service:fastapi_v2",
         "entity_type": "Service",
         "canonical_name": "SCC Observability API (FastAPI v2)",
-        "description": "Enterprise REST API (:8001) serving all 11 React modules, Incident Episode grouping, Campaign CRUD, RBAC API-Key guard, and live telemetry.",
+        "description": "Enterprise REST API (:8001) serving all 11 React modules, Incident Episode grouping (OPEN->ACKNOWLEDGED->RESOLVED), Campaign CRUD, SCC_ENV production gate, RBAC API-Key guard, and live telemetry.",
     },
     # Canonical PostgreSQL Tables
     {
@@ -205,6 +220,9 @@ SCC_CANONICAL_RELATIONSHIPS: list[tuple[str, str, str, dict[str, Any]]] = [
     ("GENERATES", "service:stream_consumer_worker", "table:call_timeseries", {"granularity": "15m SQL official baseline"}),
     ("GENERATES", "service:stream_consumer_worker", "table:call_timeseries_error_detail", {"granularity": "15m carrier x error_code"}),
     ("DEPENDS_ON", "service:early_detection_shadow", "service:stream_consumer_worker", {"mode": "SHADOW_ONLY 1m/5m/15m + AD2 + HST"}),
+    ("DEPENDS_ON", "service:campaigns_manager", "service:stream_consumer_worker", {"role": "Auto target reconciliation from calls"}),
+    ("DEPENDS_ON", "service:data_quality_guard", "service:redis_stream", {"role": "Monitors scc_call_stream:dlq & lag"}),
+    ("DEPENDS_ON", "service:data_quality_guard", "table:call_timeseries", {"role": "Raw-to-Mart reconciliation"}),
     ("DEPENDS_ON", "service:fastapi_v2", "table:call_timeseries", {"role": "Official baseline API"}),
     ("DEPENDS_ON", "service:fastapi_v2", "table:incident_episode_state", {"role": "Incident Episodes lifecycle"}),
     ("ASSOCIATED_WITH", "error:503_CONGESTION", "table:call_timeseries_error_detail", {"role": "Error breakdown source"}),
@@ -214,15 +232,36 @@ SCC_CANONICAL_RELATIONSHIPS: list[tuple[str, str, str, dict[str, Any]]] = [
 
 
 def ingest_local_store(store_path: Path, doc_roots: list[Path]) -> dict[str, int]:
+    # Rebuild cleanly on bootstrap so stale JSON dry-run artifacts never pollute lexical ranking
+    if store_path.exists():
+        store_path.unlink()
     store = JsonKnowledgeStore(store_path)
     docs_count = 0
     chunks_count = 0
     for root in doc_roots:
         if not root.exists():
             continue
+        is_scc_primary = "scc-docs" in root.as_posix()
         for doc, chunks in ingest_directory(root):
-            if Path(doc.source_uri).name in EXCLUDED_FILENAMES:
+            src_name = Path(doc.source_uri).name
+            if src_name in EXCLUDED_FILENAMES or Path(doc.source_uri).suffix.lower() in EXCLUDED_SUFFIXES:
                 continue
+            if is_scc_primary and (doc.source_uri in HIGH_AUTHORITY_URIS or src_name == "README.md"):
+                doc = replace(
+                    doc,
+                    authority="high_for_declared_sql_behavior",
+                    status="approved",
+                    corpus_namespace="scc-operational-v2",
+                    metadata={**doc.metadata, "authority": "high_for_declared_sql_behavior"},
+                )
+            elif is_scc_primary:
+                doc = replace(
+                    doc,
+                    authority="high_bounded_scope",
+                    status="approved",
+                    corpus_namespace="scc-operational-v2",
+                    metadata={**doc.metadata, "authority": "high_bounded_scope"},
+                )
             entities = []
             rels = []
             for chunk in chunks:
