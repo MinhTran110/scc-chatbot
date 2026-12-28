@@ -23,7 +23,7 @@ export const appConfig = {
     ? (process.env.OPENROUTER_MODEL ?? "openrouter/free")
     : (process.env.LITELLM_MODEL ?? "scc-assistant"),
   llmProviderMode: useDirectOpenRouter ? "openrouter_direct" : "litellm_gateway",
-  llmTimeoutMs: Number(process.env.LLM_TIMEOUT_MS ?? 30_000),
-  llmMaxRetries: Number(process.env.LLM_MAX_RETRIES ?? 1),
+  llmTimeoutMs: Number(process.env.LLM_TIMEOUT_MS ?? 26_000),
+  llmMaxRetries: Number(process.env.LLM_MAX_RETRIES ?? 0),
   llmFallbackRetrievalOnly: (process.env.LLM_FALLBACK_RETRIEVAL_ONLY ?? "false").toLowerCase() === "true",
 };

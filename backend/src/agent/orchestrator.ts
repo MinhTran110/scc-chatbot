@@ -38,11 +38,15 @@ function candidateEntityIds(message: string, pageContext?: PageContext): string[
     ids.add(normalized);
   }
   if (ids.size === 0 && pageContext) {
-    if (/\b(?:redis|worker|producer|pipeline|luồng)\b/i.test(message)) ids.add("service:stream_consumer_worker");
-    if (/\b(?:shadow|hst|adwin|ad2|drift|early|1m|5m|15m)\b/i.test(message)) ids.add("service:early_detection_shadow");
-    if (/\b(?:campaign|chiến dịch|target|mục tiêu)\b/i.test(message)) ids.add("service:campaigns_manager");
-    if (/\b(?:quality|dlq|rebuild|reconcil|chất lượng)\b/i.test(message)) ids.add("service:data_quality_guard");
-    if (/\b(?:failover|sop|runbook|xử lý|sự cố|incident)\b/i.test(message)) ids.add("runbook:p1_sip_trunk_failover");
+    if (/(?:redis|worker|producer|pipeline|luồng|kiến trúc|architecture|hoạt động|hệ thống)/i.test(message)) {
+      ids.add("service:scc_producer");
+      ids.add("service:stream_consumer_worker");
+      ids.add("service:fastapi_v2");
+    }
+    if (/(?:shadow|hst|adwin|ad2|drift|early|1m|5m|15m)/i.test(message)) ids.add("service:early_detection_shadow");
+    if (/(?:campaign|chiến dịch|target|mục tiêu)/i.test(message)) ids.add("service:campaigns_manager");
+    if (/(?:quality|dlq|rebuild|reconcil|chất lượng)/i.test(message)) ids.add("service:data_quality_guard");
+    if (/(?:failover|sop|runbook|xử lý|sự cố|incident)/i.test(message)) ids.add("runbook:p1_sip_trunk_failover");
   }
   return [...ids].slice(0, 3);
 }
@@ -117,7 +121,11 @@ export function createRetrievalFirstOrchestrator(client: KnowledgeMcpClient, ans
       limitations.push("llm_synthesis_unavailable:showing_grounded_retrieval_only");
     }
 
-    const allEvidence = [...liveBundle.evidence, ...evidence, ...graphEvidenceItems];
+    const isArchQuestion = /(?:luồng|kiến trúc|architecture|pipeline|hoạt động của hệ thống|how does)/i.test(message) && !/(?:503|500|504|429|408|lỗi|error|sự cố|incident|carrier|nhà mạng)/i.test(message);
+    const orderedLive = isArchQuestion ? liveBundle.evidence.slice(0, 1) : liveBundle.evidence;
+    const allEvidence = isArchQuestion
+      ? [...graphEvidenceItems, ...evidence, ...orderedLive]
+      : [...orderedLive, ...evidence, ...graphEvidenceItems];
     const allProvenance = [...liveBundle.provenance, ...provenance, ...graphProvenance];
     const uiContextLine = pageContext?.page
       ? `Active UI Screen: ${pageContext.page}${pageContext.range ? ` | Range=${pageContext.range}` : ""}${pageContext.carrier && pageContext.carrier !== "All" ? ` | Carrier=${pageContext.carrier}` : ""}${pageContext.errorCode && pageContext.errorCode !== "All" ? ` | Error=${pageContext.errorCode}` : ""}${pageContext.summary ? ` | Focus=${pageContext.summary}` : ""}\n\n`
