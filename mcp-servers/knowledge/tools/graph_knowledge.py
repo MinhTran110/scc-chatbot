@@ -2,23 +2,21 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..neo4j_query_api import Neo4jQueryApiAdapter
 
-
-def _envelope(tool: str, data: dict[str, Any], evidence: list[dict[str, Any]], limitations: list[str] | None = None) -> dict[str, Any]:
+def _envelope(tool: str, data: dict[str, Any], evidence: list[dict[str, Any]], adapter: Any, limitations: list[str] | None = None) -> dict[str, Any]:
     return {
         "tool": tool,
         "status": "success",
         "data": data,
         "evidence": evidence,
-        "provenance": [{"source": "neo4j_aura", "transport": "query_api", **item} for item in evidence],
+        "provenance": [{"source": "neo4j", "transport": getattr(adapter, "transport", "unknown"), **item} for item in evidence],
         "limitations": limitations or [],
         "generated_at": "runtime",
         "request_id": "mcp",
     }
 
 
-def get_entity_details(adapter: Neo4jQueryApiAdapter, entity_id: str) -> dict:
+def get_entity_details(adapter: Any, entity_id: str) -> dict:
     if not isinstance(entity_id, str) or not entity_id.strip() or len(entity_id) > 256:
         raise ValueError("entity_id must be a non-empty string up to 256 characters")
     rows = adapter._request(
@@ -28,14 +26,14 @@ def get_entity_details(adapter: Neo4jQueryApiAdapter, entity_id: str) -> dict:
         {"entity_id": entity_id},
     )
     if not rows:
-        return _envelope("get_entity_details", {"entity": None}, [], ["entity_not_found"])
+        return _envelope("get_entity_details", {"entity": None}, [], adapter, ["entity_not_found"])
     row = rows[0]
     entity = row.get("n", {})
     evidence = [{"entity_id": entity_id, "document_ids": row.get("document_ids", [])}]
-    return _envelope("get_entity_details", {"entity": entity}, evidence)
+    return _envelope("get_entity_details", {"entity": entity}, evidence, adapter)
 
 
-def get_entity_relationships(adapter: Neo4jQueryApiAdapter, entity_id: str, limit: int = 50) -> dict:
+def get_entity_relationships(adapter: Any, entity_id: str, limit: int = 50) -> dict:
     if not isinstance(entity_id, str) or not entity_id.strip() or len(entity_id) > 256:
         raise ValueError("entity_id must be a non-empty string up to 256 characters")
     if not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -47,10 +45,10 @@ def get_entity_relationships(adapter: Neo4jQueryApiAdapter, entity_id: str, limi
         {"entity_id": entity_id, "limit": limit},
     )
     evidence = [{"entity_id": entity_id, "other_id": row.get("other_id"), "relationship_type": row.get("relationship_type")} for row in rows]
-    return _envelope("get_entity_relationships", {"relationships": rows}, evidence)
+    return _envelope("get_entity_relationships", {"relationships": rows}, evidence, adapter)
 
 
-def get_subgraph(adapter: Neo4jQueryApiAdapter, entity_id: str, max_hops: int = 2, limit: int = 50) -> dict:
+def get_subgraph(adapter: Any, entity_id: str, max_hops: int = 2, limit: int = 50) -> dict:
     if not isinstance(entity_id, str) or not entity_id.strip() or len(entity_id) > 256:
         raise ValueError("entity_id must be a non-empty string up to 256 characters")
     if not isinstance(max_hops, int) or not 1 <= max_hops <= 3:
@@ -65,4 +63,4 @@ def get_subgraph(adapter: Neo4jQueryApiAdapter, entity_id: str, max_hops: int = 
         {"entity_id": entity_id, "limit": limit},
     )
     evidence = [{"entity_id": entity_id, "path_index": index} for index, _ in enumerate(rows)]
-    return _envelope("get_subgraph", {"paths": rows, "max_hops": max_hops}, evidence, [f"path depth is bounded to {max_hops} hops by the approved query"])
+    return _envelope("get_subgraph", {"paths": rows, "max_hops": max_hops}, evidence, adapter, [f"path depth is bounded to {max_hops} hops by the approved query"])

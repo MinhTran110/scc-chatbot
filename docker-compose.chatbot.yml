@@ -1,6 +1,7 @@
 services:
   backend:
     restart: unless-stopped
+    network_mode: host
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -8,14 +9,22 @@ services:
     environment:
       NODE_ENV: production
       BACKEND_PORT: 8010
-      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-http://host.docker.internal:4000/v1}
+      LITELLM_BASE_URL: ${LITELLM_BASE_URL:-http://127.0.0.1:4000/v1}
       LITELLM_API_KEY: ${LITELLM_API_KEY:-}
       LITELLM_MODEL: ${LITELLM_MODEL:-scc-assistant}
       LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-30000}
-    extra_hosts:
-      - host.docker.internal:host-gateway
-    ports:
-      - "127.0.0.1:8010:8010"
+      KNOWLEDGE_LOCAL_STORE: /workspace/.data/knowledge.json
+      KNOWLEDGE_MCP_COMMAND: /opt/knowledge-venv/bin/python3
+      NEO4J_TRANSPORT: ${NEO4J_TRANSPORT:-bolt}
+      KNOWLEDGE_NEO4J_URI: ${KNOWLEDGE_NEO4J_URI:-neo4j://127.0.0.1:7687}
+      KNOWLEDGE_NEO4J_USERNAME: ${KNOWLEDGE_NEO4J_USERNAME:-neo4j}
+      KNOWLEDGE_NEO4J_PASSWORD: ${NEO4J_LOCAL_PASSWORD:?Set NEO4J_LOCAL_PASSWORD in the local environment}
+      KNOWLEDGE_NEO4J_DATABASE: ${KNOWLEDGE_NEO4J_DATABASE:-neo4j}
+    volumes:
+      - ./.data:/workspace/.data
+    depends_on:
+      neo4j:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8010/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
@@ -31,7 +40,9 @@ services:
     working_dir: /workspace/frontend
     environment:
       FRONTEND_PORT: 5173
-      BACKEND_URL: http://backend:8010
+      BACKEND_URL: http://host.docker.internal:8010
+    extra_hosts:
+      - host.docker.internal:host-gateway
     depends_on:
       backend:
         condition: service_healthy
@@ -43,3 +54,25 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+
+  neo4j:
+    image: neo4j:5
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_LOCAL_PASSWORD:?Set NEO4J_LOCAL_PASSWORD in the local environment}
+    ports:
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
+    volumes:
+      - scc_neo4j_data:/data
+      - scc_neo4j_logs:/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  scc_neo4j_data:
+  scc_neo4j_logs:

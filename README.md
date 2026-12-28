@@ -82,6 +82,8 @@ Knowledge MCP (stdio)
         +--> LiteLLM :4000 -> model provider
 ```
 
+Trong profile local mặc định, backend kết nối tới Neo4j 5 bằng Bolt qua Docker service `neo4j:7687`. Aura Query API vẫn được giữ cho profile Aura riêng.
+
 ## Sơ đồ luồng hoàn chỉnh
 
 Các sơ đồ dưới đây mô tả luồng thực tế của phiên bản hiện tại. GitHub sẽ render các khối `mermaid`; phần ASCII ở trên là bản dự phòng khi nền tảng không hỗ trợ Mermaid.
@@ -347,6 +349,52 @@ Không ghi key vào file được commit. Dừng stack bằng:
 
 ```bash
 docker compose -f docker-compose.chatbot.yml down
+```
+
+Compose local mặc định dùng:
+
+```text
+NEO4J_TRANSPORT=bolt
+KNOWLEDGE_NEO4J_URI=neo4j://127.0.0.1:7687
+NEO4J_LOCAL_PASSWORD=<local-password>
+```
+
+Đặt password local trong shell trước khi build/start:
+
+```bash
+export NEO4J_LOCAL_PASSWORD='your-local-password'
+export LITELLM_API_KEY='<gateway-key>'
+docker compose -f docker-compose.chatbot.yml up -d --build
+```
+
+`NEO4J_LOCAL_PASSWORD` là bắt buộc; Compose không dùng password mặc định yếu. Có thể lưu hai biến trong một file local nằm ngoài Git rồi dùng `--env-file`:
+
+```bash
+docker compose --env-file ~/.config/scc-chatbot/local.env \
+  -f docker-compose.chatbot.yml up -d --build
+```
+
+File local cần có:
+
+```env
+NEO4J_LOCAL_PASSWORD=<local-password>
+LITELLM_API_KEY=<gateway-key>
+```
+
+Neo4j Browser chạy tại `http://127.0.0.1:7474`; Bolt được bind tại `127.0.0.1:7687`. Local backend dùng host networking để truy cập LiteLLM đang bind tại `127.0.0.1:4000` và Neo4j tại `127.0.0.1:7687`; frontend container proxy tới backend qua `host.docker.internal:8010`. Port `8000` vẫn không bị sử dụng.
+
+Các profile graph:
+
+| Profile | `NEO4J_TRANSPORT` | URI | Mục đích |
+|---|---|---|---|
+| Local | `bolt` | `neo4j://127.0.0.1:7687` | Development/integration test |
+| Aura | `query_api` | `https://<aura-host>/db/<database>/query/v2` | Live Aura khi network khả dụng |
+| Lexical fallback | `none` | Không có graph | Chạy local retrieval không cần Neo4j |
+
+Để tắt graph branch:
+
+```bash
+NEO4J_TRANSPORT=none docker compose -f docker-compose.chatbot.yml up -d
 ```
 
 Frontend proxy:

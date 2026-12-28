@@ -50,6 +50,8 @@ class Neo4jQueryApiError(RuntimeError):
 
 
 class Neo4jQueryApiAdapter:
+    transport = "query_api"
+
     def __init__(self, config: QueryApiConfig):
         self.config = config
 

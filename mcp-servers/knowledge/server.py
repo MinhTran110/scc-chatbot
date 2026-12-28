@@ -14,6 +14,8 @@ from typing import Any
 
 from .storage import JsonKnowledgeStore
 from .tools.search_knowledge import search_knowledge
+from .neo4j_adapter import Neo4jConfig
+from .neo4j_driver_adapter import Neo4jDriverAdapter
 from .neo4j_query_api import Neo4jQueryApiAdapter, QueryApiConfig
 from .tools.graph_knowledge import get_entity_details, get_entity_relationships, get_subgraph
 
@@ -36,7 +38,7 @@ GRAPH_TOOLS = [
 ]
 
 
-def handle_message(message: dict[str, Any], store: JsonKnowledgeStore, graph: Neo4jQueryApiAdapter | None = None) -> dict[str, Any] | None:
+def handle_message(message: dict[str, Any], store: JsonKnowledgeStore, graph: Any = None) -> dict[str, Any] | None:
     method = message.get("method")
     request_id = message.get("id")
     if method == "notifications/initialized":
@@ -71,7 +73,7 @@ def handle_message(message: dict[str, Any], store: JsonKnowledgeStore, graph: Ne
                 result = get_entity_relationships(graph, arguments.get("entity_id"), arguments.get("limit", 50))
             else:
                 result = get_subgraph(graph, arguments.get("entity_id"), arguments.get("max_hops", 2), arguments.get("limit", 50))
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, RuntimeError) as exc:
             return error_response(request_id, -32602, str(exc))
         return {"jsonrpc": "2.0", "id": request_id, "result": {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}], "structuredContent": result}}
     if request_id is None:
@@ -85,10 +87,17 @@ def error_response(request_id: Any, code: int, message: str) -> dict[str, Any]:
 
 def main() -> None:
     store = JsonKnowledgeStore(Path(os.getenv("KNOWLEDGE_LOCAL_STORE", ".data/knowledge.json")))
+    graph = None
     try:
-        graph = Neo4jQueryApiAdapter(QueryApiConfig.from_env())
-    except ValueError:
-        graph = None
+        transport = os.getenv("NEO4J_TRANSPORT", "none").lower()
+        if transport == "query_api":
+            graph = Neo4jQueryApiAdapter(QueryApiConfig.from_env())
+        elif transport == "bolt":
+            graph = Neo4jDriverAdapter(Neo4jConfig.from_env())
+        elif transport != "none":
+            raise ValueError("NEO4J_TRANSPORT must be one of: none, bolt, query_api")
+    except (ValueError, RuntimeError) as exc:
+        print(f"Knowledge graph disabled: {exc}", file=sys.stderr)
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -99,6 +108,8 @@ def main() -> None:
         if response is not None:
             sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
             sys.stdout.flush()
+    if graph is not None:
+        graph.close()
 
 
 if __name__ == "__main__":
