@@ -161,14 +161,16 @@ export async function fetchLiveSccMetrics(
 
   if (mlShadow) {
     const early = mlShadow.early_shadow ?? {};
+    const es = early.summary ?? {};
+    const lat = early.latency ?? {};
     const rev = mlShadow.live_review_summary ?? {};
     const detectors = Array.isArray(mlShadow.detectors)
-      ? mlShadow.detectors.map((d: any) => `${d.name} [${d.mode}/${d.status}]: volume=${d.detection_volume ?? 0}${d.live_reviewed?.live_precision != null ? `, live_precision=${Math.round(d.live_reviewed.live_precision * 100)}%` : ""}`).join(" | ")
+      ? mlShadow.detectors.map((d: any) => `${d.name} [${d.mode}/${d.status}]: volume=${d.detection_volume ?? 0}${d.live_reviewed?.live_precision != null ? `, live_precision=${Math.round(d.live_reviewed.live_precision * 100)}% (${d.live_reviewed.confirmed_tp ?? 0}/${d.live_reviewed.reviewed ?? 0})` : ""}`).join(" | ")
       : "";
     const excerpt = [
       `Governance: PostgreSQL SQL baseline is official; HST, AD2, ADWIN & Early 1m/5m/15m are strictly SHADOW_ONLY (no production auto-alerting).`,
-      `Early Shadow (1m/5m/15m): states=${early.state_count ?? early.states ?? "live"}, alerts=${early.alert_count ?? early.alerts ?? "live"}.`,
-      `Live NOC Reviews: reviewed=${rev.reviewed ?? 0}, confirmed=${rev.confirmed ?? 0}, false_positive=${rev.false_positive ?? 0}, live_precision=${rev.live_precision != null ? `${Math.round(rev.live_precision * 100)}%` : "N/A"}.`,
+      `Live Shadow Detections (persisted in migration 008 tables): early_1m=${es.early_1m?.total ?? 0} (open=${es.early_1m?.open ?? 0}), early_5m=${es.early_5m?.total ?? 0}, early_15m=${es.early_15m?.total ?? 0}, ad2_dynamic=${es.ad2_dynamic?.total ?? 0}, hst_shadow=${es.hst_shadow?.total ?? 0} (open=${es.hst_shadow?.open ?? 0}). Shadow eval latency p50=${lat.eval_p50_ms ?? "n/a"}ms.`,
+      `Live NOC Ground-Truth Reviews: reviewed=${rev.reviewed_total ?? 0}/${rev.total_incidents ?? 0}, confirmed_tp=${rev.confirmed_tp ?? 0}, false_positive_fp=${rev.false_positive_fp ?? 0}, live_precision=${rev.live_precision != null ? `${Math.round(rev.live_precision * 100)}%` : "N/A"}.`,
       detectors ? `Detectors: ${detectors}` : "",
     ].filter(Boolean).join(" ");
     evidence.push({
