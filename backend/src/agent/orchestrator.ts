@@ -30,11 +30,27 @@ function candidateEntityIds(message: string, pageContext?: PageContext): string[
   for (const match of combined.matchAll(/\b(?:[45]\d\d(?:_[A-Z]+)+|[A-Z][A-Z0-9]+_ERROR)\b/g)) {
     ids.add(`error:${match[0]}`);
   }
+  if (/\b(?:TRAFFIC_SPIKE|đột biến tải|surge)\b/i.test(combined)) {
+    ids.add("anomaly:TRAFFIC_SPIKE");
+    ids.add("runbook:p2_pacing_throttle");
+  }
+  if (/\b(?:DROP_TRAFFIC|SILENT_DROP|tụt lưu lượng|traffic drop)\b/i.test(combined)) {
+    ids.add("anomaly:DROP_TRAFFIC");
+    ids.add("runbook:p1_pbx_outage");
+  }
+  if (/\b(?:QUALITY_DEGRADATION|DURATION_DROP|suy giảm chất lượng)\b/i.test(combined)) {
+    ids.add("anomaly:QUALITY_DEGRADATION");
+    ids.add("runbook:p2_quality_degradation");
+  }
   for (const match of combined.matchAll(/\b(?:VIETTEL|VNPT|MOBIFONE|FPT)\b/gi)) {
     ids.add(`carrier:${match[0].toUpperCase()}`);
   }
-  for (const match of combined.matchAll(/\b(?:error|carrier|service|table|runbook):[A-Za-z0-9_.-]+/gi)) {
-    const normalized = match[0].toLowerCase().replace(/^error:(.*)$/, (_, value) => `error:${value.toUpperCase()}`).replace(/^carrier:(.*)$/, (_, value) => `carrier:${value.toUpperCase()}`);
+  for (const match of combined.matchAll(/\b(?:error|anomaly|carrier|service|table|runbook):[A-Za-z0-9_.-]+/gi)) {
+    const normalized = match[0]
+      .toLowerCase()
+      .replace(/^error:(.*)$/, (_, value) => `error:${value.toUpperCase()}`)
+      .replace(/^anomaly:(.*)$/, (_, value) => `anomaly:${value.toUpperCase()}`)
+      .replace(/^carrier:(.*)$/, (_, value) => `carrier:${value.toUpperCase()}`);
     ids.add(normalized);
   }
   if (ids.size === 0 && pageContext) {
@@ -48,7 +64,7 @@ function candidateEntityIds(message: string, pageContext?: PageContext): string[
     if (/(?:quality|dlq|rebuild|reconcil|chất lượng)/i.test(message)) ids.add("service:data_quality_guard");
     if (/(?:failover|sop|runbook|xử lý|sự cố|incident)/i.test(message)) ids.add("runbook:p1_sip_trunk_failover");
   }
-  return [...ids].slice(0, 3);
+  return [...ids].slice(0, 4);
 }
 
 function graphEvidence(result: Record<string, any>, entityId: string): Evidence[] {

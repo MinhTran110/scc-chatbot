@@ -193,6 +193,40 @@ SCC_CANONICAL_ENTITIES: list[dict[str, Any]] = [
         "canonical_name": "SOP P1: PBX / Dialer Traffic Drop Recovery",
         "description": "Triggered when calls_total <= 15 during business hours (baseline mean >= 50). Inspect PBX service, Redis consumer lag, and PostgreSQL connectivity in 10. System Health.",
     },
+    {
+        "entity_id": "runbook:p2_quality_degradation",
+        "entity_type": "Service",
+        "canonical_name": "SOP P2/ML: Call Quality & Duration Degradation Investigation",
+        "description": "1) Check short-call ratio (<=10s), ASR, and ACD by carrier in 03. Analytics; 2) Inspect raw CDRs in 06. Logs & Traces for stuck auto-dialer bot, silent audio, or IVR loop; 3) Confirm or mark FALSE_POSITIVE in 05. Anomalies / 07. Incidents.",
+    },
+    # Non-SIP Statistical & ML Anomaly Types
+    {
+        "entity_id": "anomaly:TRAFFIC_SPIKE",
+        "entity_type": "Error",
+        "canonical_name": "TRAFFIC_SPIKE (P2 Volume Surge)",
+        "severity": "P2",
+        "category": "TRAFFIC_ANOMALY",
+        "description": "P2 statistical surge triggered when 15m outbound call volume exceeds the hourly baseline upper limit (mean + k*std, Z >= 2.5). Commonly caused by either a legitimate planned campaign burst (mark FALSE_POSITIVE if SIP error rate and ASR remain healthy) or an auto-dialer retry loop / runaway pacing (mark CONFIRMED and throttle pacing).",
+        "sop_summary": "1) Check SIP failure rate & ASR inside that exact 15m window; 2) Identify which campaign in 04. Campaigns generated the burst; 3) If healthy planned campaign burst -> mark FALSE_POSITIVE (feeds ADWIN/Learning Controller baseline adaptation); 4) If causing 429/503 or retry storm -> apply SOP P2 Pacing Throttle and mark CONFIRMED.",
+    },
+    {
+        "entity_id": "anomaly:DROP_TRAFFIC",
+        "entity_type": "Error",
+        "canonical_name": "DROP_TRAFFIC (P1 Silent Traffic Drop)",
+        "severity": "P1",
+        "category": "TRAFFIC_ANOMALY",
+        "description": "P1 sudden drop in outbound traffic during business hours (calls_total <= 15 when hourly baseline mean >= 50). Indicates PBX/dialer stall, Redis ingestion outage, or upstream trunk disconnect.",
+        "sop_summary": "1) Check 10. System Health (Producer, Redis Stream lag, Consumer Worker, PostgreSQL); 2) Verify active campaign status in 04. Campaigns; 3) Execute SOP P1 PBX/Dialer Traffic Drop Recovery.",
+    },
+    {
+        "entity_id": "anomaly:QUALITY_DEGRADATION",
+        "entity_type": "Error",
+        "canonical_name": "QUALITY_DEGRADATION (ML/Call Outcome Risk)",
+        "severity": "ML_RISK",
+        "category": "QUALITY_ANOMALY",
+        "description": "Call quality degradation flagged when average call duration (ACD) or answer rate (ASR) drops sharply or short-call ratio spikes without high SIP 5xx errors (e.g., stuck bot, one-way audio, or bad lead list).",
+        "sop_summary": "1) Inspect carrier & campaign breakdown in the 15m window; 2) Drill down to raw CDRs in 06. Logs & Traces to verify duration <=10s pattern; 3) Label verdict in 05. Anomalies to update live ML precision.",
+    },
 ]
 
 SCC_CANONICAL_RELATIONSHIPS: list[tuple[str, str, str, dict[str, Any]]] = [
@@ -208,12 +242,19 @@ SCC_CANONICAL_RELATIONSHIPS: list[tuple[str, str, str, dict[str, Any]]] = [
     ("AFFECTS", "error:408_REQUEST_TIMEOUT", "carrier:MOBIFONE", {"evidence": "SIP request timeout monitored per carrier"}),
     ("AFFECTS", "error:429_TOO_MANY_REQUESTS", "carrier:VIETTEL", {"evidence": "CPS rate limiting during campaign bursts"}),
     ("AFFECTS", "error:429_TOO_MANY_REQUESTS", "carrier:VNPT", {"evidence": "CPS rate limiting during campaign bursts"}),
-    # Runbooks resolving errors
+    # Runbooks resolving errors & traffic/quality anomalies
     ("RESOLVES", "runbook:p1_sip_trunk_failover", "error:503_CONGESTION", {"sop": "P1 Carrier Trunk Failover"}),
     ("RESOLVES", "runbook:p1_sip_trunk_failover", "error:500_SERVER_ERROR", {"sop": "P1 Carrier Trunk Failover"}),
     ("RESOLVES", "runbook:p1_sip_trunk_failover", "error:504_GATEWAY_TIMEOUT", {"sop": "P1 Carrier Trunk Failover"}),
     ("RESOLVES", "runbook:p1_sip_trunk_failover", "error:408_REQUEST_TIMEOUT", {"sop": "P1 Carrier Trunk Failover"}),
     ("RESOLVES", "runbook:p2_pacing_throttle", "error:429_TOO_MANY_REQUESTS", {"sop": "P2 Dialer Pacing Control"}),
+    ("RESOLVES", "runbook:p2_pacing_throttle", "anomaly:TRAFFIC_SPIKE", {"sop": "Verify campaign burst vs throttle runaway dialer"}),
+    ("RESOLVES", "runbook:p1_pbx_outage", "anomaly:DROP_TRAFFIC", {"sop": "P1 PBX / Dialer Traffic Drop Recovery"}),
+    ("RESOLVES", "runbook:p2_quality_degradation", "anomaly:QUALITY_DEGRADATION", {"sop": "P2 Call Quality & Stuck Bot Investigation"}),
+    ("ASSOCIATED_WITH", "anomaly:TRAFFIC_SPIKE", "table:call_timeseries", {"role": "Hourly Z-score baseline source"}),
+    ("ASSOCIATED_WITH", "anomaly:TRAFFIC_SPIKE", "service:campaigns_manager", {"role": "Check active campaign burst cause"}),
+    ("ASSOCIATED_WITH", "anomaly:DROP_TRAFFIC", "table:call_timeseries", {"role": "Business-hour volume drop source"}),
+    ("ASSOCIATED_WITH", "anomaly:QUALITY_DEGRADATION", "table:call_timeseries", {"role": "ACD & ASR degradation source"}),
     # Pipeline data lineage
     ("CONNECTS_TO", "service:scc_producer", "service:redis_stream", {"mode": "PRODUCER_MODE=redis_only"}),
     ("CONNECTS_TO", "service:redis_stream", "service:stream_consumer_worker", {"mode": "XREADGROUP + DLQ"}),
