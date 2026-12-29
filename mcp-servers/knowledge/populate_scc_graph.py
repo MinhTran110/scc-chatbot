@@ -15,6 +15,7 @@ import json
 import os
 import sys
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -273,10 +274,12 @@ SCC_CANONICAL_RELATIONSHIPS: list[tuple[str, str, str, dict[str, Any]]] = [
 
 
 def ingest_local_store(store_path: Path, doc_roots: list[Path]) -> dict[str, int]:
-    # Rebuild cleanly on bootstrap so stale JSON dry-run artifacts never pollute lexical ranking
-    if store_path.exists():
-        store_path.unlink()
+    """Build cleanly in memory and replace store_path atomically (zero downtime for live MCP reads)."""
     store = JsonKnowledgeStore(store_path)
+    store.documents.clear()
+    store.chunks.clear()
+    store.entities.clear()
+    store.relationships.clear()
     docs_count = 0
     chunks_count = 0
     for root in doc_roots:
@@ -309,10 +312,96 @@ def ingest_local_store(store_path: Path, doc_roots: list[Path]) -> dict[str, int
                 chunk_entities = extract_entities(chunk)
                 entities.extend(chunk_entities)
                 rels.extend(extract_supported_relationships(chunk, chunk_entities))
-            store.upsert(doc, chunks, entities, rels)
+            store.upsert(doc, chunks, entities, rels, auto_flush=False)
             docs_count += 1
             chunks_count += len(chunks)
+    store.flush()
     return {"documents": len(store.documents), "chunks": len(store.chunks), "ingested_docs": docs_count, "ingested_chunks": chunks_count}
+
+
+def _fetch_live_json(url: str, timeout: float = 3.0) -> Any | None:
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return None
+            body = json.loads(resp.read().decode("utf-8"))
+            return body.get("data", body) if isinstance(body, dict) else body
+    except Exception:
+        return None
+
+
+def _sync_live_catalog_to_neo4j(adapter: Any) -> dict[str, int]:
+    """Read-Only sync of live PostgreSQL Campaigns & Carriers (via FastAPI v2) into Neo4j."""
+    base_url = os.getenv("SCC_API_BASE_URL", "").strip().rstrip("/")
+    if not base_url:
+        return {"campaigns_synced": 0, "carriers_synced": 0}
+
+    campaigns_synced = 0
+    carriers_synced = 0
+
+    camp_payload = _fetch_live_json(f"{base_url}/api/v1/campaigns")
+    camp_list = (
+        camp_payload
+        if isinstance(camp_payload, list)
+        else (camp_payload.get("campaigns", []) if isinstance(camp_payload, dict) else [])
+    )
+    for c in camp_list:
+        cid = c.get("campaign_id")
+        if cid is None:
+            continue
+        eid = f"campaign:campaign_{cid}"
+        cname = str(c.get("campaign_name") or f"Campaign #{cid}")
+        desc = (
+            f"Outbound Campaign #{cid} ({cname}) · status={c.get('status', 'unknown')} · "
+            f"manager={c.get('manager_name') or 'unassigned'} · start_date={c.get('start_date') or 'n/a'}. "
+            f"{c.get('description') or ''}"
+        ).strip()
+        adapter.upsert_node(
+            "KnowledgeEntity",
+            "entity_id",
+            eid,
+            {
+                "entity_id": eid,
+                "entity_type": "Campaign",
+                "canonical_name": cname,
+                "status": str(c.get("status") or "unknown"),
+                "description": desc,
+                "verification_status": "verified",
+                "corpus_namespace": "scc-live-catalog",
+            },
+        )
+        adapter.upsert_relationship(
+            "ASSOCIATED_WITH",
+            eid,
+            "service:campaigns_manager",
+            {"role": "Live campaign synced from PostgreSQL", "verification_status": "verified", "corpus_namespace": "scc-live-catalog"},
+        )
+        campaigns_synced += 1
+
+    carriers_payload = _fetch_live_json(f"{base_url}/api/v1/carriers/observations?range=30d")
+    if isinstance(carriers_payload, list):
+        for row in carriers_payload:
+            carrier = str(row.get("carrier") or "").strip().upper()
+            if not carrier or carrier in {"UNKNOWN", "-"}:
+                continue
+            eid = f"carrier:{carrier}"
+            adapter.upsert_node(
+                "KnowledgeEntity",
+                "entity_id",
+                eid,
+                {
+                    "entity_id": eid,
+                    "entity_type": "Carrier",
+                    "canonical_name": carrier,
+                    "description": f"Active outbound telecom carrier trunk ({carrier}) observed in live PostgreSQL calls_stream.",
+                    "verification_status": "verified",
+                    "corpus_namespace": "scc-operational-v2",
+                },
+            )
+            carriers_synced += 1
+
+    return {"campaigns_synced": campaigns_synced, "carriers_synced": carriers_synced}
 
 
 def populate_neo4j(retries: int = 12, delay_seconds: float = 2.0) -> dict[str, Any]:
@@ -360,13 +449,15 @@ def populate_neo4j(retries: int = 12, delay_seconds: float = 2.0) -> dict[str, A
         )
         rel_count += 1
 
+    live_sync = _sync_live_catalog_to_neo4j(adapter)
     adapter.close()
     return {
         "status": "CONNECTED_AND_POPULATED",
         "transport": getattr(adapter, "transport_name", "unknown"),
         "documents": len(SCC_CANONICAL_DOCUMENTS),
-        "entities": len(SCC_CANONICAL_ENTITIES),
-        "relationships": rel_count,
+        "entities": len(SCC_CANONICAL_ENTITIES) + live_sync["campaigns_synced"],
+        "relationships": rel_count + live_sync["campaigns_synced"],
+        "live_catalog_sync": live_sync,
     }
 
 

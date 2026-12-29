@@ -45,7 +45,10 @@ function candidateEntityIds(message: string, pageContext?: PageContext): string[
   for (const match of combined.matchAll(/\b(?:VIETTEL|VNPT|MOBIFONE|FPT)\b/gi)) {
     ids.add(`carrier:${match[0].toUpperCase()}`);
   }
-  for (const match of combined.matchAll(/\b(?:error|anomaly|carrier|service|table|runbook):[A-Za-z0-9_.-]+/gi)) {
+  for (const match of combined.matchAll(/(?:campaign|chiến\s+dịch)\s*#?(\d{1,6})\b/gi)) {
+    ids.add(`campaign:campaign_${match[1]}`);
+  }
+  for (const match of combined.matchAll(/\b(?:error|anomaly|carrier|campaign|service|table|runbook):[A-Za-z0-9_.-]+/gi)) {
     const normalized = match[0]
       .toLowerCase()
       .replace(/^error:(.*)$/, (_, value) => `error:${value.toUpperCase()}`)

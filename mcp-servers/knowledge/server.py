@@ -63,6 +63,7 @@ def handle_message(message: dict[str, Any], store: JsonKnowledgeStore, graph: Ne
             if tool_name == "search_knowledge":
                 if not isinstance(arguments.get("query"), str) or not arguments["query"].strip():
                     raise ValueError("query must not be empty")
+                store.reload_if_changed()
                 result = search_knowledge(store, arguments["query"], arguments.get("limit", 10))
             elif graph is None:
                 raise RuntimeError("Neo4j Query API is not configured")

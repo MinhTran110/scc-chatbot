@@ -1,10 +1,15 @@
 import "dotenv/config";
 import { createApp } from "./app.js";
 import { appConfig } from "./config/app.js";
+import { startKnowledgeAutoSync, stopKnowledgeAutoSync } from "./services/knowledge-sync.js";
 
 const app = createApp();
+startKnowledgeAutoSync();
 
-const shutdown = () => process.exit(0);
+const shutdown = () => {
+  stopKnowledgeAutoSync();
+  process.exit(0);
+};
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 
