@@ -46,11 +46,17 @@ function extractTargetIncidentId(pageContext?: PageContext, message = ""): strin
   return m ? m[1] : null;
 }
 
-function formatWindowSummary(ws: any): string {
+function formatWindowSummary(ws: any, rc?: any): string {
   if (!ws || typeof ws !== "object") return "";
-  const parts: string[] = [
-    `Window ${ws.window_start ?? "?"} -> ${ws.window_end ?? "?"}: ${Number(ws.calls_total ?? 0).toLocaleString()} calls, answered=${Number(ws.calls_answered ?? 0).toLocaleString()} (ASR ${Number(ws.asr_pct ?? 0).toFixed(1)}%), connected=${Number(ws.calls_connected ?? 0).toLocaleString()} (${Number(ws.connection_rate_pct ?? 0).toFixed(1)}%), SIP technical failures=${Number(ws.technical_failures ?? 0).toLocaleString()} (${Number(ws.failure_rate_pct ?? 0).toFixed(2)}%), business non-connect=${Number(ws.business_failures ?? 0).toLocaleString()}, avg_duration=${Number(ws.avg_duration_s ?? 0).toFixed(1)}s, active_agents=${ws.active_agents ?? 0}.`,
-  ];
+  const parts: string[] = [];
+  if (rc && typeof rc === "object") {
+    parts.push(
+      `ROOT CAUSE ISOLATION [${rc.primary_layer ?? "UNKNOWN"} | confidence=${rc.confidence ?? "MEDIUM"} | share=${rc.dominant_share_pct ?? 0}%]: Primary Entity=${rc.primary_entity ?? "n/a"}. Diagnosis: ${rc.summary ?? "n/a"} Recommended Action: ${rc.recommended_action ?? "n/a"}`,
+    );
+  }
+  parts.push(
+    `Window ${ws.window_start ?? "?"} -> ${ws.window_end ?? "?"}: ${Number(ws.calls_total ?? 0).toLocaleString()} calls, answered=${Number(ws.calls_answered ?? 0).toLocaleString()} (ASR ${Number(ws.asr_pct ?? 0).toFixed(1)}%), connected=${Number(ws.calls_connected ?? 0).toLocaleString()} (${Number(ws.connection_rate_pct ?? 0).toFixed(1)}%), SIP technical failures=${Number(ws.technical_failures ?? 0).toLocaleString()} (${Number(ws.failure_rate_pct ?? 0).toFixed(2)}%), business non-connect=${Number(ws.business_failures ?? 0).toLocaleString()}, short_calls<=10s=${Number(ws.short_calls_le_10s ?? 0)} (${Number(ws.short_call_ratio_pct ?? 0).toFixed(1)}%), avg_duration=${Number(ws.avg_duration_s ?? 0).toFixed(1)}s, active_agents=${ws.active_agents ?? 0}.`,
+  );
   if (Array.isArray(ws.carriers) && ws.carriers.length > 0) {
     parts.push(
       "Carriers in window: " +
@@ -73,6 +79,24 @@ function formatWindowSummary(ws: any): string {
         ws.campaigns
           .map((c: any) => `#${c.campaign_id} ${c.campaign_name} (${c.calls_total} calls, ${c.technical_failures} err, ASR ${c.asr_pct}%)`)
           .join(" | "),
+    );
+  }
+  if (Array.isArray(ws.employees) && ws.employees.length > 0) {
+    parts.push(
+      "Top agents in window: " +
+        ws.employees
+          .slice(0, 4)
+          .map((e: any) => `${e.full_name} (${e.employee_code}: ${e.calls_total} calls, ${e.technical_failures} err, ACD ${e.avg_duration_s}s, <=10s ${e.short_call_ratio_pct}%)`)
+          .join(" | "),
+    );
+  }
+  if (Array.isArray(ws.sample_cdrs) && ws.sample_cdrs.length > 0) {
+    parts.push(
+      "Sample evidence CDRs (raw calls_stream): " +
+        ws.sample_cdrs
+          .slice(0, 5)
+          .map((c: any) => `call_id=#${c.call_id} (${c.start_time}, ${c.carrier}, ${c.result_code}, dur=${c.duration}s, camp=#${c.campaign_id ?? "?"})`)
+          .join(" ; "),
     );
   }
   if (Array.isArray(ws.shadow_signals) && ws.shadow_signals.length > 0) {
@@ -143,7 +167,7 @@ export async function fetchLiveSccMetrics(
       `Anomaly #${targetAnomaly.incident_id} [${targetAnomaly.severity} / ${targetAnomaly.classification} / review=${targetAnomaly.review_label}] detected by ${targetAnomaly.detector_name}.`,
       `Scope: ${targetAnomaly.entity_type}=${targetAnomaly.entity_id}, type/error_code=${targetAnomaly.error_code ?? "n/a"}, score=${targetAnomaly.anomaly_score ?? "n/a"}.`,
       `Reason: ${targetAnomaly.top_reason ?? "n/a"}.`,
-      `Exact 15m Bucket Metrics: ${formatWindowSummary(targetAnomaly.window_summary)}`,
+      `Exact 15m Bucket Metrics: ${formatWindowSummary(targetAnomaly.window_summary, targetAnomaly.root_cause)}`,
       pe ? `Parent Incident Episode: #${pe.incident_id} (${pe.episode_key}), lifecycle=${pe.lifecycle_status}, ${pe.affected_buckets} bucket(s) (${pe.duration_minutes}m), reviewed_buckets=${pe.reviewed_buckets}/${pe.affected_buckets}.` : "",
       revHist,
     ].filter(Boolean).join(" ");
@@ -177,7 +201,7 @@ export async function fetchLiveSccMetrics(
       `Scope: ${targetIncident.entity_type}=${targetIncident.entity_id}, error/type=${targetIncident.error_code ?? "n/a"}, window=${targetIncident.start_time} -> ${targetIncident.end_time} (${targetIncident.affected_buckets ?? 1} bucket(s), ${targetIncident.duration_minutes ?? 15}m).`,
       `Episode Totals: ${Number(targetIncident.calls_total ?? 0).toLocaleString()} calls, ${Number(targetIncident.calls_failed ?? 0).toLocaleString()} SIP errors (avg ${(Number(targetIncident.error_rate ?? 0) * 100).toFixed(2)}%, peak ${(Number(targetIncident.peak_error_rate ?? targetIncident.error_rate ?? 0) * 100).toFixed(2)}%), ACD=${targetIncident.avg_duration}s, related_raw_CDRs=${Number(targetIncident.related_cdr_count ?? 0).toLocaleString()}.`,
       `Top Reason: ${targetIncident.top_reason ?? "n/a"}.`,
-      targetIncident.window_summary ? `Episode Window Breakdown: ${formatWindowSummary(targetIncident.window_summary)}` : "",
+      targetIncident.window_summary ? `Episode Window Breakdown: ${formatWindowSummary(targetIncident.window_summary, targetIncident.root_cause)}` : "",
       members ? `Member 15m Buckets: ${members}` : "",
     ].filter(Boolean).join(" ");
     evidence.push({
